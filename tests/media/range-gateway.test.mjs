@@ -583,6 +583,41 @@ test("range gateway returns a bounded 416 for an unsatisfiable R2 range", async 
   assert.equal(bucket.headCalls, 1);
 });
 
+test("range gateway overrides application/octet-stream metadata with authorized video/mp4 content type", async () => {
+  const bucket = {
+    async get() {
+      return {
+        body: new TextEncoder().encode("range-body"),
+        range: { length: 10, offset: 0 },
+        size: 100,
+        writeHttpMetadata(headers) {
+          headers.set("Content-Type", "application/octet-stream");
+        },
+      };
+    },
+  };
+  const response = await worker.handleRangeGatewayRequest(
+    new Request("https://media.watch.example/room-sessions/session-1/content", {
+      headers: {
+        Cookie: "__Secure-mw_media_access=credential",
+        Range: "bytes=0-9",
+      },
+    }),
+    createWorkerEnv(bucket),
+    {
+      fetch: async () =>
+        Response.json({
+          contentType: "video/mp4",
+          objectKey: "private/object.mp4",
+        }),
+    },
+  );
+
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get("content-type"), "video/mp4");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+});
+
 function createBucketMock() {
   return {
     getCalls: 0,

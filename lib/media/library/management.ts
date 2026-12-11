@@ -9,10 +9,13 @@ import {
   createPrivateR2Reference,
   createPresignedR2PutUrl,
   createR2PosterObjectKey,
-  deleteR2Object,
   getR2Config,
 } from "../r2";
 import { requireOwnerSummary, toLibraryAsset } from "../shared";
+import {
+  deletableAssetSelectColumns,
+  deleteAssetRecordThenR2Objects,
+} from "./delete-asset";
 
 export async function moveMediaAssetToFolder(input: {
   assetId: string;
@@ -65,9 +68,7 @@ export async function deleteMediaAsset(input: { assetId: string }) {
   const admin = createSupabaseAdminClient();
   const { data: asset, error } = await admin
     .from("media_assets")
-    .select(
-      "id, owner_user_id, r2_object_key, source_object_key, processed_object_key, thumbnail_object_key",
-    )
+    .select(deletableAssetSelectColumns)
     .eq("id", input.assetId)
     .eq("owner_user_id", owner.id)
     .maybeSingle();
@@ -80,30 +81,11 @@ export async function deleteMediaAsset(input: { assetId: string }) {
     throw new MediaAssetError("Media asset was not found.", 404);
   }
 
-  const objectKeys = Array.from(
-    new Set(
-      [
-        asset.r2_object_key,
-        asset.source_object_key,
-        asset.processed_object_key,
-        asset.thumbnail_object_key,
-      ].filter((objectKey): objectKey is string => Boolean(objectKey)),
-    ),
-  );
-
-  for (const objectKey of objectKeys) {
-    await deleteR2Object(objectKey);
-  }
-
-  const { error: deleteError } = await admin
-    .from("media_assets")
-    .delete()
-    .eq("id", asset.id)
-    .eq("owner_user_id", owner.id);
-
-  if (deleteError) {
-    throw deleteError;
-  }
+  await deleteAssetRecordThenR2Objects({
+    admin,
+    asset,
+    ownerUserId: owner.id,
+  });
 }
 
 export async function createMediaPosterUpload(input: { assetId: string }) {

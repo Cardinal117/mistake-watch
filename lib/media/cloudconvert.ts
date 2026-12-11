@@ -11,7 +11,9 @@ import {
   createR2CloudConvertPosterObjectKey,
   createR2ProcessedObjectKey,
   createPrivateR2Reference,
+  deleteR2Object,
   getR2Config,
+  getR2ObjectMetadata,
 } from "./r2";
 
 const cloudConvertApiBase = "https://api.cloudconvert.com/v2";
@@ -262,10 +264,18 @@ export async function markCloudConvertAssetReady(
       assetId: asset.id,
       ownerUserId: asset.owner_user_id,
     });
+  const processedMetadata = await getR2ObjectMetadata(processedObjectKey).catch(
+    () => null,
+  );
   const admin = createSupabaseAdminClient();
   const { data, error } = await admin
     .from("media_assets")
     .update({
+      ...(processedMetadata?.exists &&
+      processedMetadata.contentLength !== null &&
+      processedMetadata.contentLength > 0
+        ? { file_size_bytes: processedMetadata.contentLength }
+        : {}),
       mime_type: "video/mp4",
       poster_status: "ready",
       processing_completed_at: new Date().toISOString(),
@@ -292,6 +302,35 @@ export async function markCloudConvertAssetReady(
     throw error;
   }
 
+  let updatedAsset = data;
+
+  if (
+    asset.source_object_key &&
+    asset.source_object_key !== processedObjectKey
+  ) {
+    try {
+      await deleteR2Object(asset.source_object_key);
+      const { data: clearedSource } = await admin
+        .from("media_assets")
+        .update({ source_object_key: null })
+        .eq("id", asset.id)
+        .select()
+        .maybeSingle();
+
+      if (clearedSource) {
+        updatedAsset = clearedSource;
+      }
+    } catch (cleanupError) {
+      console.warn("[cloudconvert:source-cleanup]", {
+        assetId: asset.id,
+        error:
+          cleanupError instanceof Error
+            ? cleanupError.message
+            : String(cleanupError),
+      });
+    }
+  }
+
   await admin
     .from("media_upload_sessions")
     .update({
@@ -308,7 +347,7 @@ export async function markCloudConvertAssetReady(
     status: "ready",
   });
 
-  return data;
+  return updatedAsset;
 }
 
 export async function markCloudConvertAssetFailed(
@@ -445,11 +484,7 @@ export function verifyCloudConvertWebhookSignature(input: {
 }) {
   const secret = process.env.CLOUDCONVERT_WEBHOOK_SECRET?.trim();
 
-  if (!secret) {
-    return true;
-  }
-
-  if (!input.signature) {
+  if (!secret || !input.signature) {
     return false;
   }
 
@@ -457,11 +492,14 @@ export function verifyCloudConvertWebhookSignature(input: {
     .createHmac("sha256", secret)
     .update(input.body)
     .digest("hex");
+  const digestBuffer = Buffer.from(digest, "utf8");
+  const signatureBuffer = Buffer.from(input.signature.trim(), "utf8");
 
-  return crypto.timingSafeEqual(
-    Buffer.from(digest),
-    Buffer.from(input.signature),
-  );
+  if (digestBuffer.length !== signatureBuffer.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(digestBuffer, signatureBuffer);
 }
 
 export async function recordCloudConvertEvent(input: {

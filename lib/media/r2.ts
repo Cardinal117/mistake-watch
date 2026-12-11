@@ -365,31 +365,62 @@ export async function deleteR2Object(objectKey: string) {
   }
 }
 
-export async function assertR2ObjectExists(input: {
-  contentLength?: number;
-  objectKey: string;
-}) {
+export async function getR2ObjectMetadata(objectKey: string): Promise<{
+  contentLength: number | null;
+  contentType: string | null;
+  exists: boolean;
+}> {
   const config = getR2Config();
   const url = signR2Url({
     config,
     expiresSeconds: 60,
     method: "HEAD",
-    objectKey: input.objectKey,
+    objectKey,
   });
   const response = await fetch(url, { method: "HEAD" });
 
+  if (response.status === 404) {
+    return {
+      contentLength: null,
+      contentType: null,
+      exists: false,
+    };
+  }
+
   if (!response.ok) {
+    throw new Error(`R2 object HEAD failed: ${response.status}`);
+  }
+
+  const rawLength = response.headers.get("content-length");
+  const parsedLength = rawLength !== null ? Number(rawLength) : Number.NaN;
+
+  return {
+    contentLength: Number.isFinite(parsedLength) ? parsedLength : null,
+    contentType: response.headers.get("content-type"),
+    exists: true,
+  };
+}
+
+export async function assertR2ObjectExists(input: {
+  contentLength?: number;
+  objectKey: string;
+}) {
+  const metadata = await getR2ObjectMetadata(input.objectKey).catch(() => {
+    throw new Error("Uploaded R2 object could not be verified.");
+  });
+
+  if (!metadata.exists) {
     throw new Error("Uploaded R2 object could not be verified.");
   }
 
-  if (typeof input.contentLength === "number") {
-    const length = Number(response.headers.get("content-length"));
-
-    if (Number.isFinite(length) && length !== input.contentLength) {
-      throw new Error(
-        "Uploaded R2 object size does not match the upload session.",
-      );
-    }
+  if (
+    typeof input.contentLength === "number" &&
+    metadata.contentLength !== null &&
+    metadata.contentLength !== input.contentLength
+  ) {
+    throw new Error(
+      "Uploaded R2 object size does not match the upload session.",
+    );
   }
 }
 

@@ -9,6 +9,10 @@ import {
   type MediaFolderSortDirection,
   type MediaFolderSortKey,
 } from "../contracts";
+import {
+  deletableAssetSelectColumns,
+  deleteAssetRecordThenR2Objects,
+} from "../library/delete-asset";
 import { requireOwnerSummary } from "../shared";
 
 export async function createMediaFolder(input: {
@@ -62,6 +66,89 @@ export async function updateMediaFolderSort(input: {
   }
 
   return toMediaFolder(data);
+}
+
+/**
+ * Renames an owner-owned media folder and keeps its slug unique.
+ */
+export async function renameMediaFolder(input: {
+  folderId: string;
+  name: string;
+}) {
+  const owner = await requireOwnerSummary();
+  await assertOwnerFolder(input.folderId, owner.id);
+  const name = normalizeFolderName(input.name);
+  const slug = await createAvailableFolderSlug(name, owner.id, input.folderId);
+  const admin = createSupabaseAdminClient();
+  const { data, error } = await admin
+    .from("media_folders")
+    .update({ name, slug })
+    .eq("id", input.folderId)
+    .eq("owner_user_id", owner.id)
+    .select()
+    .single();
+
+  if (error) {
+    throw error;
+  }
+
+  return toMediaFolder(data);
+}
+
+/**
+ * Deletes an owner-owned media folder, either keeping assets unfiled or deleting them cleanly.
+ */
+export async function deleteMediaFolder(input: {
+  folderId: string;
+  mode?: "delete-assets" | "keep-assets";
+}) {
+  const owner = await requireOwnerSummary();
+  const mode = input.mode ?? "keep-assets";
+
+  if (mode !== "keep-assets" && mode !== "delete-assets") {
+    throw new MediaAssetError("Unsupported folder delete mode.", 400);
+  }
+
+  await assertOwnerFolder(input.folderId, owner.id);
+
+  const admin = createSupabaseAdminClient();
+  let deletedAssetCount = 0;
+
+  if (mode === "delete-assets") {
+    const { data: assets, error: assetsError } = await admin
+      .from("media_assets")
+      .select(deletableAssetSelectColumns)
+      .eq("folder_id", input.folderId)
+      .eq("owner_user_id", owner.id);
+
+    if (assetsError) {
+      throw assetsError;
+    }
+
+    for (const asset of assets ?? []) {
+      await deleteAssetRecordThenR2Objects({
+        admin,
+        asset,
+        ownerUserId: owner.id,
+      });
+      deletedAssetCount += 1;
+    }
+  }
+
+  const { error: deleteError } = await admin
+    .from("media_folders")
+    .delete()
+    .eq("id", input.folderId)
+    .eq("owner_user_id", owner.id);
+
+  if (deleteError) {
+    throw deleteError;
+  }
+
+  return {
+    deletedAssetCount,
+    folderId: input.folderId,
+  };
 }
 
 export async function listMediaFolders() {
@@ -152,18 +239,27 @@ export function toMediaFolder(folder: Tables<"media_folders">): MediaFolder {
   };
 }
 
-async function createAvailableFolderSlug(name: string, ownerUserId: string) {
+async function createAvailableFolderSlug(
+  name: string,
+  ownerUserId: string,
+  excludeFolderId?: string,
+) {
   const admin = createSupabaseAdminClient();
   const baseSlug = slugifyFolderName(name);
   let slug = baseSlug;
 
   for (let attempt = 1; attempt <= 20; attempt += 1) {
-    const { data, error } = await admin
+    let query = admin
       .from("media_folders")
       .select("id")
       .eq("owner_user_id", ownerUserId)
-      .eq("slug", slug)
-      .maybeSingle();
+      .eq("slug", slug);
+
+    if (excludeFolderId) {
+      query = query.neq("id", excludeFolderId);
+    }
+
+    const { data, error } = await query.maybeSingle();
 
     if (error) {
       throw error;

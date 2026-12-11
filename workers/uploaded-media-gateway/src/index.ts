@@ -234,7 +234,16 @@ async function serveRangeGatewayRequest(
   headers.set("Content-Length", String(object.range?.length ?? object.size));
   headers.set("X-Content-Type-Options", "nosniff");
 
-  if (!headers.has("Content-Type") && authorization.contentType) {
+  const storedContentType = headers
+    .get("Content-Type")
+    ?.split(";")[0]
+    ?.trim()
+    .toLowerCase();
+
+  if (
+    authorization.contentType &&
+    (!storedContentType || storedContentType === "application/octet-stream")
+  ) {
     headers.set("Content-Type", authorization.contentType);
   }
 

@@ -35,14 +35,14 @@ export async function listReadyMediaAssets() {
           .select()
           .or(`visibility.eq.public,owner_user_id.eq.${account.id}`)
           .order("created_at", { ascending: false })
-          .limit(160)
+          .limit(1000)
       : admin
           .from("media_assets")
           .select()
           .eq("status", "ready")
           .eq("visibility", "public")
           .order("created_at", { ascending: false })
-          .limit(160),
+          .limit(1000),
     admin
       .from("media_folders")
       .select()

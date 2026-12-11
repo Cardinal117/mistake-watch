@@ -1,4 +1,5 @@
 import { resolveMediaAssetDisplayState } from "@/lib/media/processing-display-state";
+import { resolveUploadMimeType } from "@/lib/media/upload-mime";
 import type { SignalDisplayState } from "@/lib/status/display-state";
 
 import type {
@@ -9,10 +10,12 @@ import type {
 import { formatBytes } from "../presentation";
 
 export function uploadSingleFileToR2({
+  contentType,
   file,
   onProgress,
   uploadUrl,
 }: {
+  contentType?: string;
   file: File;
   onProgress(progress: number, detail?: string): void;
   uploadUrl?: string;
@@ -63,7 +66,10 @@ export function uploadSingleFileToR2({
       );
     };
     request.open("PUT", uploadUrl);
-    request.setRequestHeader("Content-Type", file.type || "video/mp4");
+    request.setRequestHeader(
+      "Content-Type",
+      contentType || resolveUploadMimeType(file),
+    );
     request.send(file);
   }).then(() => []);
 }

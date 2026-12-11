@@ -32,7 +32,7 @@ export function buildCloudConvertMediaJobPayload(input: CloudConvertMediaJobPayl
       },
       "convert-browser-mp4": {
         arguments:
-          `-hide_banner -y -i "/input/import-source/${sourceFilename}" -map 0:v:0 -map 0:a:0? -dn -sn -vf "scale=w='min(1920,iw)':h=-2" -c:v libx264 -pix_fmt yuv420p -profile:v high -preset medium -crf 21 -c:a aac -b:a 320k -ac 2 -movflags +faststart /output/output.mp4`,
+          `-hide_banner -y -i "/input/import-source/${sourceFilename}" -map 0:v:0 -map 0:a:0? -dn -sn -vf "scale=w='trunc(min(1920,iw)/2)*2':h=-2,setsar=1" -c:v libx264 -pix_fmt yuv420p -profile:v high -level:v 4.1 -preset medium -crf 21 -c:a aac -b:a 320k -ac 2 -ar 48000 -movflags +faststart /output/output.mp4`,
         capture_output: true,
         command: "ffmpeg",
         engine: "ffmpeg",

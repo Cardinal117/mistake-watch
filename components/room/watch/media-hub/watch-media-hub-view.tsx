@@ -402,10 +402,23 @@ export function WatchMediaHubView({
             }
           }}
           onDeleteAsset={async (assetId) => {
-            await deleteAsset(assetId);
-            setAssets((current) =>
-              current.filter((item) => item.id !== assetId),
-            );
+            try {
+              await deleteAsset(assetId);
+              setAssets((current) =>
+                current.filter((item) => item.id !== assetId),
+              );
+            } catch (error) {
+              setUploadStatus(
+                resolveUploadProgressDisplayState({
+                  detail:
+                    error instanceof Error
+                      ? error.message
+                      : "Media asset could not be deleted.",
+                  label: "Delete failed",
+                  phase: "failed",
+                }),
+              );
+            }
           }}
           onAddQueueItem={onAddQueueItem}
           onFolderChange={async (assetId, folderId) => {
