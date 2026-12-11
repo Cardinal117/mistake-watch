@@ -48,7 +48,7 @@ import {
   deriveUploadTitle,
   isLiveMediaHubItem,
 } from "../presentation";
-import { useMediaLibrary } from "./use-media-library";
+import { useMediaLibrary, type MediaLibraryState } from "./use-media-library";
 import { getWatchDiscoverySections } from "./discovery-sections";
 import { WatchMediaHubView } from "./watch-media-hub-view";
 import { useOwnerUploadManager } from "../uploads/use-owner-upload-manager";
@@ -60,6 +60,7 @@ type WatchMediaHubDiscoveryProps = {
   canManageQueue?: boolean;
   isOwner: boolean;
   items: ReturnType<typeof import("../presentation").getQueueItems>;
+  library?: MediaLibraryState;
   onAddQueueItem?(input: QueueItemInput): void;
   onLoadSource?(input: LoadSourceInput): void;
   onPlayNext?(queueItemId: string): void;
@@ -74,12 +75,14 @@ export function WatchMediaHubDiscovery({
   canManageQueue,
   isOwner,
   items,
+  library: sharedLibrary,
   onAddQueueItem,
   onLoadSource,
   onPlayNext,
   onPlayQueueItem,
   roomId,
 }: WatchMediaHubDiscoveryProps) {
+  const localLibrary = useMediaLibrary({ enabled: !sharedLibrary });
   const {
     assetError,
     assetLoading,
@@ -88,7 +91,7 @@ export function WatchMediaHubDiscovery({
     libraryAccess,
     setAssets,
     setFolders,
-  } = useMediaLibrary();
+  } = sharedLibrary ?? localLibrary;
   const [activeHubTab, setActiveHubTab] =
     useState<WatchMediaHubTab>(initialTab);
   const [dragActive, setDragActive] = useState(false);
@@ -104,6 +107,7 @@ export function WatchMediaHubDiscovery({
     useState<UploadedLibraryViewMode>("grid");
   const {
     approveAllBlockedBatchUploads,
+    approveAssetConversion,
     approveBatchUploadConversion,
     batchPaused,
     batchUploads,
@@ -236,6 +240,7 @@ export function WatchMediaHubDiscovery({
     <WatchMediaHubView
       activeHubTab={activeHubTab}
       approveAllBlockedBatchUploads={approveAllBlockedBatchUploads}
+      approveAssetConversion={approveAssetConversion}
       approveBatchUploadConversion={approveBatchUploadConversion}
       assetError={assetError}
       batchPaused={batchPaused}

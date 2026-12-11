@@ -50,6 +50,7 @@ import {
   ROOM_RHYTHM_ALGORITHM_VERSION,
 } from "@/lib/audio-companion/room-rhythm";
 import { useRoomRhythmPublication } from "@/lib/audio-companion/use-room-rhythm-publication";
+import { useListenMediaSession } from "@/components/room/listen/hooks/use-listen-media-session";
 import { useAudioCompanion } from "@/lib/audio-companion/use-audio-companion";
 import {
   useListenQueueItems,
@@ -217,16 +218,37 @@ export function ListenModeLayout({
     loading: remainingQueueMetadataLoading,
     seconds: remainingQueueSeconds,
   } = useRemainingQueueSeconds(liveRoom, room.id, queueDrawerOpen);
+  const sessionActiveClock =
+    session?.status === "playing" || session?.status === "buffering";
   useEffect(() => {
+    if (!sessionActiveClock) {
+      return;
+    }
+
     const timer = window.setInterval(() => setClockMs(Date.now()), 250);
 
     return () => window.clearInterval(timer);
-  }, []);
+  }, [sessionActiveClock]);
 
   useRoomRhythmPublication({
     companion: audioCompanion.snapshot,
     liveRoom,
     mediaPositionSeconds: currentPosition,
+  });
+
+  useListenMediaSession({
+    canControlPlayback: canControl && isConnected,
+    currentPositionSeconds: currentPosition,
+    currentQueueItem: currentLiveQueueItem ?? null,
+    durationSeconds,
+    onNextTrack: playNext,
+    onPause: () => setPlayback("paused"),
+    onPlay: () => setPlayback("playing"),
+    onPreviousTrack: playPrevious,
+    onSeekTo: seekTo,
+    queue: liveRoom.snapshot.queue,
+    room,
+    session,
   });
 
   useEffect(() => {

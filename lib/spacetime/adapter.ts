@@ -142,3 +142,12 @@ export function getRoomSubscriptions(roomId: string) {
     `SELECT * FROM room_rhythm_profile WHERE room_id = '${safeRoomId}'`,
   ];
 }
+
+export function getDashboardRoomSubscriptions(roomId: string) {
+  const safeRoomId = roomId.replace(/'/g, "''");
+
+  return [
+    `SELECT * FROM room_session WHERE room_id = '${safeRoomId}'`,
+    `SELECT * FROM room_participant WHERE room_id = '${safeRoomId}'`,
+  ];
+}

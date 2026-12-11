@@ -2,8 +2,6 @@
 import { useMemo, useRef, useState, type RefObject } from "react";
 import {
   ArrowLeft,
-  ChevronLeft,
-  ChevronRight,
   Film,
   Folder,
   Grid2X2,
@@ -16,10 +14,11 @@ import { GRID_CATALOGUE_BATCH_SIZE } from "@/lib/media/catalogue-window";
 import type { WatchMediaHubItem } from "../contracts";
 import type { useMediaLibrary } from "../media-hub/use-media-library";
 import { mediaAssetToHubItem } from "../library/media-asset-item";
-import { LazyMediaPoster } from "../library/lazy-media-poster";
 import { WatchCollectionFilter } from "./watch-collection-filter";
 import { WatchCatalogueCard } from "./watch-catalogue-card";
+import { WatchDiscoverShelves } from "./watch-discover-shelves";
 import { WatchMediaDetails } from "./watch-media-details";
+import { WatchSeriesActions } from "./watch-series-actions";
 import {
   compareCatalogueTitles,
   sortWatchCatalogueItems,
@@ -31,6 +30,7 @@ import "./watch-catalogue-polish.css";
 type Library = ReturnType<typeof useMediaLibrary>;
 
 export function WatchBrowser({
+  activeAssetId,
   library,
   items,
   liveRoom,
@@ -42,6 +42,7 @@ export function WatchBrowser({
   searchQuery,
   onSearchQueryChange,
 }: {
+  activeAssetId?: string | null;
   library: Library;
   items: WatchMediaHubItem[];
   liveRoom: LiveRoomState;
@@ -168,6 +169,7 @@ export function WatchBrowser({
     eager = false,
     variant: "grid" | "history-list" | "ready" | "recent" = "grid",
     rowRef?: RefObject<HTMLDivElement | null>,
+    showActions = variant === "ready",
   ) {
     return (
       <div
@@ -184,7 +186,7 @@ export function WatchBrowser({
             playCoordinator={playCoordinator}
             roomId={roomId}
             scrollRootRef={scrollRef}
-            showActions={variant === "ready"}
+            showActions={showActions}
           />
         ))}
       </div>
@@ -353,6 +355,16 @@ export function WatchBrowser({
                       ? "Room history"
                       : "Ready to watch"}
               </h3>
+              {folderId && folderName && allowed && filtered.length > 0 && (
+                <WatchSeriesActions
+                  activeAssetId={activeAssetId}
+                  episodes={filtered}
+                  folderName={folderName}
+                  liveRoom={liveRoom}
+                  playCoordinator={playCoordinator}
+                  roomId={roomId}
+                />
+              )}
               {tab === "history" && (
                 <div
                   className="watch-history-view-toggle"
@@ -382,6 +394,8 @@ export function WatchBrowser({
               tab === "history" && historyView === "list"
                 ? "history-list"
                 : "grid",
+              undefined,
+              true,
             )}
             {!filtered.length && !library.assetLoading && (
               <div className="watch-empty">
@@ -415,127 +429,28 @@ export function WatchBrowser({
           </section>
         )}
         {tab === "discover" && !query && !folderId && (
-          <>
-            {collections.length > 0 && (
-              <section className="watch-shelf" data-watch-shelf="collections">
-                <div className="watch-shelf-heading">
-                  <h3>Your collections</h3>
-                  <div className="watch-shelf-heading-actions">
-                    <button onClick={() => changeTab("library")}>
-                      View all
-                    </button>
-                    <button
-                      className="watch-shelf-arrow"
-                      aria-label="Previous collections"
-                      onClick={() => scrollRow(collectionRowRef, -1)}
-                    >
-                      <ChevronLeft aria-hidden />
-                    </button>
-                    <button
-                      className="watch-shelf-arrow"
-                      aria-label="Next collections"
-                      onClick={() => scrollRow(collectionRowRef, 1)}
-                    >
-                      <ChevronRight aria-hidden />
-                    </button>
-                  </div>
-                </div>
-                <div className="watch-collection-grid" ref={collectionRowRef}>
-                  {collections.slice(0, 12).map(({ folder, items: group }) => (
-                    <button
-                      key={folder.id}
-                      className="watch-collection"
-                      onClick={() => {
-                        setTab("library");
-                        setFolderId(folder.id);
-                        setLimit(GRID_CATALOGUE_BATCH_SIZE);
-                        scrollRef.current?.scrollTo(0, 0);
-                      }}
-                    >
-                      <span className="watch-collection-art">
-                        {group.slice(0, 3).map((i) => (
-                          <span key={i.id}>
-                            {i.thumbnailUrl ? (
-                              <LazyMediaPoster
-                                src={i.thumbnailUrl}
-                                scrollRootRef={scrollRef}
-                              />
-                            ) : (
-                              <Film />
-                            )}
-                          </span>
-                        ))}
-                      </span>
-                      <span>
-                        <Folder />
-                        {folder.name}
-                        <small>
-                          {group.length}{" "}
-                          {group.length === 1 ? "video" : "videos"}
-                        </small>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
-            {allowed && !library.assetError && (
-              <section className="watch-shelf" data-watch-shelf="ready">
-                <div className="watch-shelf-heading">
-                  <h3>Ready to watch</h3>
-                  <div className="watch-shelf-heading-actions">
-                    <button onClick={() => changeTab("library")}>
-                      View library
-                    </button>
-                    <button
-                      className="watch-shelf-arrow"
-                      aria-label="Previous ready to watch items"
-                      onClick={() => scrollRow(readyRowRef, -1)}
-                    >
-                      <ChevronLeft aria-hidden />
-                    </button>
-                    <button
-                      className="watch-shelf-arrow"
-                      aria-label="Next ready to watch items"
-                      onClick={() => scrollRow(readyRowRef, 1)}
-                    >
-                      <ChevronRight aria-hidden />
-                    </button>
-                  </div>
-                </div>
-                {cards(assets.slice(0, 8), true, "ready", readyRowRef)}
-                {!assets.length && !library.assetLoading && (
-                  <div className="watch-empty">
-                    <Film aria-hidden />
-                    <h3>Nothing ready here yet</h3>
-                    <p>Ready media will appear here as your library grows.</p>
-                    <button onClick={onAdd}>Add media</button>
-                  </div>
-                )}
-              </section>
-            )}
-            {history.length > 0 && (
-              <section className="watch-shelf" data-watch-shelf="recent">
-                <div className="watch-shelf-heading">
-                  <h3>Recently watched</h3>
-                  <div className="watch-shelf-heading-actions">
-                    <button onClick={() => changeTab("history")}>
-                      View history
-                    </button>
-                  </div>
-                </div>
-                {cards(history.slice(0, 4), false, "recent")}
-              </section>
-            )}
-            {upcoming.length > 0 && (
-              <section className="watch-shelf" data-watch-shelf="upcoming">
-                <div className="watch-shelf-heading">
-                  <h3>Coming up in this room</h3>
-                </div>
-                {cards(upcoming.slice(0, 4))}
-              </section>
-            )}
-          </>
+          <WatchDiscoverShelves
+            allowed={allowed}
+            assetError={library.assetError}
+            assetLoading={library.assetLoading}
+            assets={assets}
+            collectionRowRef={collectionRowRef}
+            collections={collections}
+            history={history}
+            onAdd={onAdd}
+            onOpenCollection={(nextFolderId) => {
+              setTab("library");
+              setFolderId(nextFolderId);
+              setLimit(GRID_CATALOGUE_BATCH_SIZE);
+              scrollRef.current?.scrollTo(0, 0);
+            }}
+            onScrollRow={scrollRow}
+            onTabChange={changeTab}
+            readyRowRef={readyRowRef}
+            renderCards={cards}
+            scrollRef={scrollRef}
+            upcoming={upcoming}
+          />
         )}
       </div>
       {selectedVisible && currentSelected && (

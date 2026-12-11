@@ -225,5 +225,16 @@ export function player({ canControl = true, queue = [], mode = "watch" } = {}) {
     get blocked() {
       return Boolean(tree.props.children[1]);
     },
+    triggerError() {
+      tree.props.children[0].props.onError();
+      render();
+    },
+    get errorAlert() {
+      return tree.props.children[2] ?? null;
+    },
+    retryError() {
+      tree.props.children[2]?.props.onRetry();
+      render();
+    },
   };
 }

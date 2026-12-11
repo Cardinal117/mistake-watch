@@ -6,8 +6,102 @@
   text-align: left;
 }
 
+.watch-redesign .watch-media-card {
+  position: relative;
+}
+
 .watch-redesign .watch-card-actions {
-  display: none;
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.watch-redesign .watch-card-actions button {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid
+    color-mix(in srgb, var(--color-on-surface) 18%, transparent);
+  border-radius: 8px;
+  color: var(--color-on-surface);
+  background: color-mix(
+    in srgb,
+    var(--color-surface-container-lowest) 92%,
+    transparent
+  );
+}
+
+.watch-redesign .watch-card-actions button:hover,
+.watch-redesign .watch-card-actions button:focus-visible {
+  color: var(--color-primary);
+  border-color: rgb(var(--listen-primary) / 0.68);
+}
+
+.watch-redesign .watch-card-actions svg {
+  width: 17px;
+  height: 17px;
+}
+
+.watch-redesign .watch-card-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.watch-redesign .watch-card-action-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.watch-redesign .watch-series-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.watch-redesign .watch-series-action {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid
+    color-mix(in srgb, var(--color-on-surface) 16%, transparent);
+  border-radius: 8px;
+  background: color-mix(
+    in srgb,
+    var(--color-surface-container-high) 84%,
+    transparent
+  );
+  color: var(--color-on-surface);
+  font-size: var(--text-label-md);
+  font-weight: 600;
+}
+
+.watch-redesign .watch-series-action--primary {
+  border-color: rgb(var(--listen-primary) / 0.55);
+  background: rgb(var(--listen-primary) / 0.16);
+  color: var(--color-primary-fixed-dim);
+}
+
+.watch-redesign .watch-series-action svg {
+  width: 15px;
+  height: 15px;
+}
+
+.watch-redesign .watch-series-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.watch-redesign .watch-series-status {
+  font-size: var(--text-label-sm);
+  color: var(--color-on-surface-variant);
 }
 
 .watch-redesign .watch-browser-tabs {
@@ -359,11 +453,14 @@
     font-size: var(--text-label-md);
   }
 
-  .watch-redesign .watch-card-grid--ready .watch-card-actions {
+  .watch-redesign
+    :is(.watch-card-grid--ready, .watch-card-grid--grid)
+    .watch-card-actions {
     position: absolute;
     left: 8px;
     top: 8px;
     z-index: 2;
+    margin-top: 0;
     display: flex;
     gap: 4px;
     opacity: 0;
@@ -372,52 +469,22 @@
   }
 
   .watch-redesign
-    .watch-card-grid--ready
+    :is(.watch-card-grid--ready, .watch-card-grid--grid)
     .watch-media-card:is(:hover, :focus-within)
     .watch-card-actions {
     opacity: 1;
     pointer-events: auto;
   }
 
-  .watch-redesign .watch-card-actions button {
-    width: 44px;
-    height: 44px;
-    display: grid;
-    place-items: center;
-    border: 1px solid
-      color-mix(in srgb, var(--color-on-surface) 18%, transparent);
-    border-radius: 8px;
-    color: var(--color-on-surface);
-    background: color-mix(
-      in srgb,
-      var(--color-surface-container-lowest) 92%,
-      transparent
-    );
+  .watch-redesign .watch-card-grid--history-list .watch-media-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
   }
 
-  .watch-redesign .watch-card-actions button:hover,
-  .watch-redesign .watch-card-actions button:focus-visible {
-    color: var(--color-primary);
-    border-color: rgb(var(--listen-primary) / 0.68);
-  }
-
-  .watch-redesign .watch-card-actions svg {
-    width: 17px;
-    height: 17px;
-  }
-
-  .watch-redesign .watch-card-actions button:disabled {
-    cursor: not-allowed;
-    opacity: 0.42;
-  }
-
-  .watch-redesign .watch-card-action-status {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
+  .watch-redesign .watch-card-grid--history-list .watch-card-actions {
+    margin-top: 0;
+    flex-shrink: 0;
   }
 
   .watch-redesign .watch-card-grid--recent {

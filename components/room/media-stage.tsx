@@ -8,12 +8,14 @@ import { YoutubeMediaPlayer } from "./youtube-media-player";
 
 type MediaStageProps = {
   liveRoom: LiveRoomState;
+  poster?: string;
   room: RoomSnapshot;
   showYouTubeControls?: boolean;
 };
 
 export function MediaStage({
   liveRoom,
+  poster,
   room,
   showYouTubeControls = true,
 }: MediaStageProps) {
@@ -60,6 +62,7 @@ export function MediaStage({
             className="absolute inset-0 z-10 h-full w-full bg-black object-contain"
             liveRoom={liveRoom}
             mode="watch"
+            poster={poster}
           />
         ) : null}
 

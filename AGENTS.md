@@ -130,6 +130,15 @@ For implementation work, keep changes tightly scoped and verify responsive behav
   - `& "C:\Users\Admin\AppData\Local\SpacetimeDB\spacetime.exe" publish --server https://maincloud.spacetimedb.com --module-path .\spacetime mistake-watch-rooms --break-clients --yes=remote`
 - After publishing schema/reducer changes, run `& "C:\Users\Admin\AppData\Local\SpacetimeDB\spacetime.exe" generate` and then `npm run typecheck`.
 
+## Deployment, Worktrees & Media Ops Guardrails
+
+- **Fresh worktrees & tests:** Copy `.env.local` and run **both** `npm ci` and `npm ci --prefix workers/uploaded-media-gateway`. `tests/media/range-gateway-runtime.test.mjs` loads Miniflare from the Worker lockfile and will fail without the Worker install.
+- **Verification gates:** Before commit or handoff, run `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`, and `npm run check:file-lengths` (new/edited handwritten files must stay `<= 500` lines).
+- **Vercel production deploys:** Merging to `main` does **not** guarantee an automatic production deploy on `https://watch.mistakestudios.com`. Production deploys use `npx vercel --prod` (requires an active `npx vercel login` session or `VERCEL_TOKEN`) or a Vercel Dashboard deploy. After deploying, verify `/api/health`, `/api/ready`, and at least one newly added/changed route on `https://watch.mistakestudios.com`.
+- **Cloudflare Worker (`workers/uploaded-media-gateway`):** Check deployed scripts on the Cloudflare account before running `wrangler deploy` — do not blindly create a new unconfigured Worker if `mistake-watch-uploaded-media-gateway` is not yet provisioned (it requires `MEDIA_GATEWAY_ORIGIN_SECRET` when first created).
+- **Supabase CLI safety:** Verify the linked/logged-in Supabase project matches `NEXT_PUBLIC_SUPABASE_URL` in `.env.local` before running `supabase db push` or any CLI migration command (the local CLI can be logged into a different org). Never run destructive migrations against the wrong project.
+- **R2 media CLI ops:** Use the hardened scripts in `scripts/` (see `docs/COMMANDS.md` -> *R2 Media Operations*): `cleanup-r2-media.mjs` (dry-run by default), `delete-media-assets.mjs` (clears `room_media_sessions` -> `media_assets` -> all 5 R2 keys), and `ingest-local-media-assets.mjs` (local `ffmpeg` H.264/stereo AAC/faststart transcode + direct R2 upload with `--max-upload-mbps` pacing and `--skip-existing`, zero CloudConvert credits). Pass explicit episode file paths when source directories contain `Featurettes/` or `Soundtrack/`.
+
 ## Git And Handoff
 
 - Do not stage, commit, or push unless the user explicitly approves.

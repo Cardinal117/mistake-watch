@@ -1,5 +1,5 @@
 import { chooseSyncCorrection } from "../player/sync";
-import type { CanonicalPlaybackState } from "../player/types";
+import type { CanonicalPlaybackState, SyncCorrection } from "../player/types";
 import type { YoutubePlayer } from "./iframe-api";
 import type { YouTubeCorrectionGate } from "./correction-gate";
 
@@ -40,4 +40,43 @@ export function applyYouTubeCorrection(
   else if (state.status === "paused" || state.status === "ended")
     player.pauseVideo();
   return true;
+}
+
+export function executeYouTubeSyncCorrection({
+  correction,
+  isPlaying,
+  onAutoplayBlocked,
+  player,
+}: {
+  correction: SyncCorrection;
+  isPlaying: boolean;
+  onAutoplayBlocked: () => void;
+  player: YoutubePlayer;
+}) {
+  switch (correction.kind) {
+    case "hard-seek":
+    case "seek":
+      player.seekTo(correction.targetPositionSeconds, true);
+      if (correction.shouldPlay && !isPlaying) {
+        player.playVideo();
+      }
+      break;
+    case "pause-and-seek":
+      player.pauseVideo();
+      player.seekTo(correction.targetPositionSeconds, true);
+      break;
+    case "play":
+      player.setPlaybackRate(correction.playbackRate);
+      player.playVideo();
+      break;
+    case "set-playback-rate":
+      player.setPlaybackRate(correction.playbackRate);
+      break;
+    case "user-interaction-required":
+      onAutoplayBlocked();
+      break;
+    case "none":
+    case "wait":
+      break;
+  }
 }

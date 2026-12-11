@@ -280,6 +280,26 @@ test("transport controls wire room media session through existing live room acti
   assert.match(transportSource, /onPreviousTrack:\s*playPreviousQueueItem/);
 });
 
+test("listen mode wires room media session for both normal and TV modes", async () => {
+  const listenLayoutSource = await readFile(
+    path.join(rootDir, "components/room/listen/listen-mode-layout.tsx"),
+    "utf8",
+  );
+  const listenHookSource = await readFile(
+    path.join(rootDir, "components/room/listen/hooks/use-listen-media-session.ts"),
+    "utf8",
+  );
+
+  assert.match(listenLayoutSource, /useListenMediaSession\(\{/);
+  assert.ok(
+    listenLayoutSource.indexOf("useListenMediaSession({") <
+      listenLayoutSource.indexOf("if (tvMode)"),
+    "Listen media session must bind before the TV mode early return",
+  );
+  assert.match(listenHookSource, /useRoomMediaSession\(\{/);
+  assert.match(listenHookSource, /canControlPlayback/);
+});
+
 class FakeMediaMetadata {
   constructor(options) {
     this.options = options;

@@ -128,3 +128,28 @@ test("host publishes a terminal state even if a seek consumed the native end eve
   assert.equal(p.publications.length, 1);
   assert.equal(p.publications[0].status, "ended");
 });
+
+test("direct media error exposes retry action that reloads source and recovers host error state", () => {
+  const p = player({ canControl: true });
+  const initialLoads = p.media.loadCalls;
+  p.triggerError();
+  assert.ok(p.errorAlert, "Expected error alert with retry handler");
+  assert.equal(p.publications.at(-1)?.status, "error");
+  p.update({ status: "error" });
+  p.retryError();
+  assert.equal(p.errorAlert, null);
+  assert.ok(p.media.loadCalls > initialLoads, "Expected retry to reload media");
+  assert.equal(p.publications.at(-1)?.status, "playing");
+});
+
+test("guest retry reloads local media without publishing room playback state", () => {
+  const p = player({ canControl: false });
+  const initialLoads = p.media.loadCalls;
+  p.triggerError();
+  assert.ok(p.errorAlert);
+  p.update({ status: "error" });
+  p.retryError();
+  assert.equal(p.errorAlert, null);
+  assert.ok(p.media.loadCalls > initialLoads);
+  assert.equal(p.publications.length, 0);
+});

@@ -121,15 +121,15 @@ test("uploaded media queue and play paths do not persist public asset URLs", asy
 });
 
 test("uploaded media start accepts current guest room authority for signed-in catalogue users", async () => {
-  const roomMediaSessionsSource = await readFile(
-    path.join(rootDir, "lib/media/room-media-sessions.ts"),
+  const roomMediaAccessSource = await readFile(
+    path.join(rootDir, "lib/media/room-media-access.ts"),
     "utf8",
   );
 
-  assert.match(roomMediaSessionsSource, /reclaimGuestMembership/);
-  assert.match(roomMediaSessionsSource, /getRoomAuthorityForGuestMember/);
+  assert.match(roomMediaAccessSource, /reclaimGuestMembership/);
+  assert.match(roomMediaAccessSource, /getRoomAuthorityForGuestMember/);
   assert.match(
-    roomMediaSessionsSource,
+    roomMediaAccessSource,
     /\.eq\("guest_identity_id", guestIdentityId\)/,
   );
 });

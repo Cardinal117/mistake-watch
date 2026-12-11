@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  useEffect,
   useRef,
   useState,
   type Dispatch,
@@ -10,30 +9,19 @@ import {
 
 import {
   resolveMediaAssetDisplayState,
-  resolveRecoverableUploadDisplayState,
   resolveUploadProgressDisplayState,
 } from "@/lib/media/processing-display-state";
 import type { SignalDisplayState } from "@/lib/status/display-state";
 import type {
   BatchUploadItem,
   MediaLibraryAsset,
-  ResumableMediaUpload,
   WatchMediaHubTab,
 } from "../contracts";
-import {
-  approveAssetProcessing,
-  captureAndUploadPoster,
-} from "../media-hub/media-hub-helpers";
-import { createClientId, deriveUploadTitle } from "../presentation";
+import { approveAssetProcessing } from "../media-hub/media-hub-helpers";
+import { createClientId } from "../presentation";
 import { executeOwnerUploadFile } from "./execute-owner-upload";
-import { inspectUploadFile, readUploadDuration } from "./media-inspection";
-import {
-  markUploadSessionFailed,
-  pollMediaProcessing,
-  requestUploadFileSelection,
-  uploadMultipartFileToR2,
-  validateResumeFile,
-} from "./upload-transport";
+import { useProcessingPoller } from "./use-processing-poller";
+import { useResumableUploads } from "./use-resumable-uploads";
 
 type OwnerUploadManagerOptions = {
   isOwner: boolean;
@@ -48,12 +36,6 @@ export function useOwnerUploadManager({
   setAssets,
   uploadFolderId,
 }: OwnerUploadManagerOptions) {
-  const [resumableUploads, setResumableUploads] = useState<
-    ResumableMediaUpload[]
-  >([]);
-  const [recoverableProgress, setRecoverableProgress] = useState<
-    Record<string, SignalDisplayState>
-  >({});
   const [batchUploads, setBatchUploads] = useState<BatchUploadItem[]>([]);
   const [batchPaused, setBatchPaused] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<SignalDisplayState | null>(
@@ -62,57 +44,20 @@ export function useOwnerUploadManager({
   const batchUploadsRef = useRef<BatchUploadItem[]>([]);
   const batchProcessingRef = useRef(false);
   const batchPausedRef = useRef(false);
-  async function refreshResumableUploads() {
-    if (!isOwner) {
-      setResumableUploads([]);
-      return;
-    }
-
-    const response = await fetch("/api/media/uploads/resumable", {
-      cache: "no-store",
-    });
-    const payload = (await response.json()) as {
-      error?: string;
-      sessions?: ResumableMediaUpload[];
-    };
-
-    if (!response.ok) {
-      throw new Error(payload.error ?? "Recoverable uploads could not load.");
-    }
-
-    setResumableUploads(payload.sessions ?? []);
-  }
-
-  useEffect(() => {
-    if (!isOwner) {
-      return;
-    }
-
-    let cancelled = false;
-
-    async function loadResumableUploads() {
-      try {
-        const response = await fetch("/api/media/uploads/resumable", {
-          cache: "no-store",
-        });
-        const payload = (await response.json()) as {
-          sessions?: ResumableMediaUpload[];
-        };
-
-        if (!cancelled && response.ok) {
-          setResumableUploads(payload.sessions ?? []);
-        }
-      } catch {
-        // Recovery rows are helpful, but should not block the media hub.
-      }
-    }
-
-    void loadResumableUploads();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isOwner]);
+  const { trackProcessingAsset } = useProcessingPoller(setAssets);
+  const {
+    cancelUpload,
+    recoverableProgress,
+    refreshResumableUploads,
+    resumableUploads,
+    resumeUpload,
+  } = useResumableUploads({
+    isOwner,
+    setAssets,
+    setUploadStatus,
+    trackProcessingAsset,
+    uploadFolderId,
+  });
 
   function updateBatchUploads(
     updater: (current: BatchUploadItem[]) => BatchUploadItem[],
@@ -131,6 +76,35 @@ export function useOwnerUploadManager({
     updateBatchUploads((current) =>
       current.map((item) => (item.id === itemId ? updater(item) : item)),
     );
+  }
+
+  function trackBatchItemProcessing(itemId: string, assetId: string) {
+    trackProcessingAsset(assetId, {
+      onError: (message) => {
+        updateBatchUploadItem(itemId, (entry) => ({
+          ...entry,
+          displayState: resolveUploadProgressDisplayState({
+            detail: message,
+            phase: "failed",
+          }),
+          error: message,
+          status: "failed",
+        }));
+      },
+      onReady: (readyAsset) => {
+        updateBatchUploadItem(itemId, (entry) => ({
+          ...entry,
+          displayState: resolveMediaAssetDisplayState(readyAsset),
+          status: "ready",
+        }));
+      },
+      onStatus: (status) => {
+        updateBatchUploadItem(itemId, (entry) => ({
+          ...entry,
+          displayState: status,
+        }));
+      },
+    });
   }
 
   function enqueueBatchFiles(files: File[]) {
@@ -215,12 +189,24 @@ export function useOwnerUploadManager({
         },
       });
       const displayState = resolveMediaAssetDisplayState(completedAsset);
+      const isReady =
+        completedAsset.status === "ready" ||
+        completedAsset.processingStatus === "not_required";
+      const isBlocked =
+        displayState.state === "blocked" ||
+        completedAsset.processingStatus === "approval_required" ||
+        completedAsset.processingRequiresApproval;
+
       updateBatchUploadItem(nextItem.id, (item) => ({
         ...item,
         assetId: completedAsset.id,
         displayState,
-        status: displayState.state === "blocked" ? "blocked" : "ready",
+        status: isReady ? "ready" : isBlocked ? "blocked" : "processing",
       }));
+
+      if (!isReady && !isBlocked) {
+        trackBatchItemProcessing(nextItem.id, completedAsset.id);
+      }
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Upload could not complete.";
@@ -286,7 +272,7 @@ export function useOwnerUploadManager({
         label: "Starting conversion",
         phase: "queued",
       }),
-      status: "active",
+      status: "processing",
     }));
 
     try {
@@ -299,26 +285,11 @@ export function useOwnerUploadManager({
       updateBatchUploadItem(itemId, (entry) => ({
         ...entry,
         displayState: resolveMediaAssetDisplayState(approvedAsset),
+        status: approvedAsset.status === "ready" ? "ready" : "processing",
       }));
-      const readyAsset = await pollMediaProcessing(
-        approvedAsset.id,
-        (status) => {
-          updateBatchUploadItem(itemId, (entry) => ({
-            ...entry,
-            displayState: status,
-          }));
-        },
-      );
-      setAssets((current) =>
-        current.map((asset) =>
-          asset.id === readyAsset.id ? readyAsset : asset,
-        ),
-      );
-      updateBatchUploadItem(itemId, (entry) => ({
-        ...entry,
-        displayState: resolveMediaAssetDisplayState(readyAsset),
-        status: "ready",
-      }));
+      if (approvedAsset.status !== "ready") {
+        trackBatchItemProcessing(itemId, approvedAsset.id);
+      }
     } catch (error) {
       const message =
         error instanceof Error
@@ -337,10 +308,60 @@ export function useOwnerUploadManager({
   }
 
   async function approveAllBlockedBatchUploads() {
-    for (const item of batchUploadsRef.current) {
-      if (item.status === "blocked") {
-        await approveBatchUploadConversion(item.id);
+    const blockedIds = batchUploadsRef.current
+      .filter((item) => item.status === "blocked")
+      .map((item) => item.id);
+
+    for (const id of blockedIds) {
+      await approveBatchUploadConversion(id);
+    }
+  }
+
+  async function approveAssetConversion(assetId: string) {
+    try {
+      setUploadStatus(
+        resolveUploadProgressDisplayState({
+          detail: "Starting approved CloudConvert processing.",
+          label: "Starting conversion",
+          phase: "queued",
+        }),
+      );
+      const approvedAsset = await approveAssetProcessing(assetId);
+      setAssets((current) =>
+        current.map((item) =>
+          item.id === approvedAsset.id ? approvedAsset : item,
+        ),
+      );
+      setUploadStatus(resolveMediaAssetDisplayState(approvedAsset));
+
+      if (approvedAsset.status !== "ready") {
+        trackProcessingAsset(approvedAsset.id, {
+          onError: (message) => {
+            setUploadStatus(
+              resolveUploadProgressDisplayState({
+                detail: message,
+                phase: "failed",
+              }),
+            );
+          },
+          onReady: (readyAsset) => {
+            setUploadStatus(resolveMediaAssetDisplayState(readyAsset));
+          },
+          onStatus: (status) => {
+            setUploadStatus(status);
+          },
+        });
       }
+    } catch (error) {
+      setUploadStatus(
+        resolveUploadProgressDisplayState({
+          detail:
+            error instanceof Error
+              ? error.message
+              : "Approved conversion could not start.",
+          phase: "failed",
+        }),
+      );
     }
   }
 
@@ -397,256 +418,6 @@ export function useOwnerUploadManager({
     );
   }
 
-  async function resumeUpload(session: ResumableMediaUpload) {
-    if (!session.resumable) {
-      setRecoverableProgress((current) => ({
-        ...current,
-        [session.id]: resolveRecoverableUploadDisplayState({
-          ...session,
-          resumable: false,
-        }),
-      }));
-      return;
-    }
-
-    try {
-      setRecoverableProgress((current) => ({
-        ...current,
-        [session.id]: resolveUploadProgressDisplayState({
-          detail: "Choose the same local file to resume.",
-          label: "Select file",
-          phase: "blocked",
-          progressPercent: session.progress,
-        }),
-      }));
-      const file = await requestUploadFileSelection(session);
-
-      validateResumeFile(session, file);
-
-      const [clientInspection, durationSeconds] = await Promise.all([
-        inspectUploadFile(file),
-        readUploadDuration(file),
-      ]);
-      const retryResponse = await fetch(
-        `/api/media/uploads/${session.id}/retry`,
-        {
-          method: "POST",
-        },
-      );
-      const retryPayload = (await retryResponse.json()) as {
-        error?: string;
-        session?: ResumableMediaUpload;
-      };
-
-      if (!retryResponse.ok || !retryPayload.session) {
-        throw new Error(retryPayload.error ?? "Upload could not be resumed.");
-      }
-
-      const resumedSession = retryPayload.session;
-      setRecoverableProgress((current) => ({
-        ...current,
-        [resumedSession.id]: resolveUploadProgressDisplayState({
-          detail: `Resuming ${resumedSession.fileName}`,
-          label: "Resuming upload",
-          phase: "uploading",
-          progressPercent: resumedSession.progress,
-        }),
-      }));
-      const completedParts = await uploadMultipartFileToR2({
-        existingParts: resumedSession.completedParts,
-        file,
-        onProgress: (progress, detail) => {
-          setRecoverableProgress((current) => ({
-            ...current,
-            [resumedSession.id]: resolveUploadProgressDisplayState({
-              detail,
-              label: "Uploading",
-              phase: "uploading",
-              progressPercent: progress,
-            }),
-          }));
-        },
-        partCount: resumedSession.partCount,
-        partSizeBytes: resumedSession.partSizeBytes,
-        uploadId: resumedSession.id,
-      }).catch(async (error) => {
-        await markUploadSessionFailed(
-          resumedSession.id,
-          error instanceof Error ? error.message : "Multipart upload failed.",
-        ).catch(() => undefined);
-        await refreshResumableUploads().catch(() => undefined);
-        throw error;
-      });
-
-      setRecoverableProgress((current) => ({
-        ...current,
-        [resumedSession.id]: resolveUploadProgressDisplayState({
-          detail: "Finalizing resumed multipart upload",
-          label: "Finalizing upload",
-          phase: "processing",
-        }),
-      }));
-
-      const completeResponse = await fetch(
-        `/api/media/uploads/${resumedSession.id}/complete`,
-        {
-          body: JSON.stringify({
-            clientInspection,
-            durationSeconds,
-            folderId: uploadFolderId || null,
-            multipartParts: completedParts,
-            title: deriveUploadTitle(file.name),
-          }),
-          headers: { "Content-Type": "application/json" },
-          method: "POST",
-        },
-      );
-      const completePayload = (await completeResponse.json()) as {
-        asset?: MediaLibraryAsset;
-        error?: string;
-      };
-
-      if (!completeResponse.ok || !completePayload.asset) {
-        throw new Error(
-          completePayload.error ?? "Upload could not be completed.",
-        );
-      }
-
-      const completedAsset = completePayload.asset;
-      setAssets((current) => [completedAsset, ...current]);
-      await refreshResumableUploads().catch(() => undefined);
-
-      if (
-        completedAsset.status === "ready" ||
-        completedAsset.processingStatus === "not_required"
-      ) {
-        setRecoverableProgress((current) => ({
-          ...current,
-          [resumedSession.id]: resolveMediaAssetDisplayState(completedAsset),
-        }));
-        window.setTimeout(() => {
-          setRecoverableProgress((current) => {
-            const next = { ...current };
-            delete next[resumedSession.id];
-            return next;
-          });
-        }, 1600);
-        if (completedAsset.posterStatus !== "ready") {
-          void captureAndUploadPoster(completedAsset, (asset) => {
-            setAssets((current) =>
-              current.map((item) => (item.id === asset.id ? asset : item)),
-            );
-          });
-        }
-        return;
-      }
-
-      if (
-        completedAsset.processingStatus === "approval_required" ||
-        completedAsset.processingRequiresApproval
-      ) {
-        setRecoverableProgress((current) => ({
-          ...current,
-          [resumedSession.id]: resolveMediaAssetDisplayState(completedAsset),
-        }));
-        window.setTimeout(() => {
-          setRecoverableProgress((current) => {
-            const next = { ...current };
-            delete next[resumedSession.id];
-            return next;
-          });
-        }, 1600);
-        return;
-      }
-
-      setRecoverableProgress((current) => ({
-        ...current,
-        [resumedSession.id]: resolveMediaAssetDisplayState(completedAsset),
-      }));
-      const readyAsset = await pollMediaProcessing(
-        completedAsset.id,
-        (status) => {
-          setRecoverableProgress((current) => ({
-            ...current,
-            [resumedSession.id]: status,
-          }));
-        },
-      );
-      setAssets((current) =>
-        current.map((item) => (item.id === readyAsset.id ? readyAsset : item)),
-      );
-      setRecoverableProgress((current) => ({
-        ...current,
-        [resumedSession.id]: resolveMediaAssetDisplayState(readyAsset),
-      }));
-      window.setTimeout(() => {
-        setRecoverableProgress((current) => {
-          const next = { ...current };
-          delete next[resumedSession.id];
-          return next;
-        });
-      }, 1600);
-    } catch (error) {
-      setRecoverableProgress((current) => ({
-        ...current,
-        [session.id]: resolveUploadProgressDisplayState({
-          detail:
-            error instanceof Error
-              ? error.message
-              : "Upload could not be resumed.",
-          phase: "failed",
-          progressPercent:
-            current[session.id]?.progressPercent ?? session.progress,
-        }),
-      }));
-    }
-  }
-
-  async function cancelUpload(session: ResumableMediaUpload) {
-    const confirmed = window.confirm(
-      `Cancel "${session.fileName}" and clean up the incomplete R2 upload?`,
-    );
-
-    if (!confirmed) {
-      return;
-    }
-
-    const response = await fetch(`/api/media/uploads/${session.id}/abort`, {
-      method: "POST",
-    });
-    const payload = (await response.json().catch(() => ({}))) as {
-      error?: string;
-    };
-
-    if (!response.ok) {
-      setUploadStatus(
-        resolveUploadProgressDisplayState({
-          detail: payload.error ?? "Upload could not be cancelled.",
-          label: "Cancel failed",
-          phase: "failed",
-          progressPercent: session.progress,
-        }),
-      );
-      return;
-    }
-
-    setResumableUploads((current) =>
-      current.filter((item) => item.id !== session.id),
-    );
-    setRecoverableProgress((current) => {
-      const next = { ...current };
-      delete next[session.id];
-      return next;
-    });
-    setUploadStatus(
-      resolveUploadProgressDisplayState({
-        detail: `${session.fileName} was cancelled and cleanup was requested.`,
-        label: "Upload cancelled",
-        phase: "ready",
-      }),
-    );
-  }
-
   function handleFiles(files: FileList | File[]) {
     const selectedFiles = Array.from(files).filter(
       (file) =>
@@ -659,6 +430,7 @@ export function useOwnerUploadManager({
 
   return {
     approveAllBlockedBatchUploads,
+    approveAssetConversion,
     approveBatchUploadConversion,
     batchPaused,
     batchUploads,

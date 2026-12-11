@@ -1766,12 +1766,16 @@ export const report_media_failure = spacetimedb.reducer(
       room_id,
       authority.session.queue_mode,
     );
+    const nextSourceUrl = nextQueueItem
+      ? resolveQueuePlaybackSource(nextQueueItem.source_url, undefined)
+      : null;
     const canAdvance = Boolean(
       failure.permanent &&
       allow_autoplay_advance &&
       authority.session.queue_autoplay_enabled &&
       nextQueueItem &&
-      nextQueueItem.queue_item_id !== activeQueueItemId,
+      nextQueueItem.queue_item_id !== activeQueueItemId &&
+      nextSourceUrl,
     );
 
     recordRoomError(
@@ -1798,12 +1802,12 @@ export const report_media_failure = spacetimedb.reducer(
       );
     }
 
-    if (canAdvance && nextQueueItem) {
+    if (canAdvance && nextQueueItem && nextSourceUrl) {
       commitQueueAdvance(
         ctx,
         authority.session,
         nextQueueItem,
-        nextQueueItem.source_url,
+        nextSourceUrl,
         "playing",
         {
           actorMemberId: actor_member_id,

@@ -6,7 +6,6 @@ import { FolderPlus, Upload } from "lucide-react";
 
 import { MediaProcessingStatus } from "../../media-processing-status";
 import {
-  resolveMediaAssetDisplayState,
   resolveUploadProgressDisplayState,
 } from "@/lib/media/processing-display-state";
 import type { SignalDisplayState } from "@/lib/status/display-state";
@@ -26,7 +25,6 @@ import type {
 import { UploadedMediaLibrary } from "../library/uploaded-media-library";
 import { BatchUploadQueue, ResumableUploadList } from "../uploads/upload-queue";
 import {
-  approveAssetProcessing,
   deleteAsset,
   moveAssetToFolder,
   updateAssetVisibility,
@@ -36,11 +34,11 @@ import {
   WatchMediaHubSection,
   type WatchMediaHubSectionConfig,
 } from "./watch-media-hub-section";
-import { pollMediaProcessing } from "../uploads/upload-transport";
 
 type WatchMediaHubViewProps = {
   activeHubTab: WatchMediaHubTab;
   approveAllBlockedBatchUploads(): Promise<void>;
+  approveAssetConversion(assetId: string): Promise<void>;
   approveBatchUploadConversion(itemId: string): void;
   assetError: string | null;
   batchPaused: boolean;
@@ -96,6 +94,7 @@ type WatchMediaHubViewProps = {
 export function WatchMediaHubView({
   activeHubTab,
   approveAllBlockedBatchUploads,
+  approveAssetConversion,
   approveBatchUploadConversion,
   assetError,
   batchPaused,
@@ -361,46 +360,7 @@ export function WatchMediaHubView({
           canManageQueue={canManageQueue}
           folders={folders}
           isOwner={isOwner}
-          onApproveProcessing={async (assetId) => {
-            try {
-              setUploadStatus(
-                resolveUploadProgressDisplayState({
-                  detail: "Starting approved CloudConvert processing.",
-                  label: "Starting conversion",
-                  phase: "queued",
-                }),
-              );
-              const approvedAsset = await approveAssetProcessing(assetId);
-              setAssets((current) =>
-                current.map((item) =>
-                  item.id === approvedAsset.id ? approvedAsset : item,
-                ),
-              );
-              setUploadStatus(resolveMediaAssetDisplayState(approvedAsset));
-              const readyAsset = await pollMediaProcessing(
-                approvedAsset.id,
-                (status) => {
-                  setUploadStatus(status);
-                },
-              );
-              setAssets((current) =>
-                current.map((item) =>
-                  item.id === readyAsset.id ? readyAsset : item,
-                ),
-              );
-              setUploadStatus(resolveMediaAssetDisplayState(readyAsset));
-            } catch (error) {
-              setUploadStatus(
-                resolveUploadProgressDisplayState({
-                  detail:
-                    error instanceof Error
-                      ? error.message
-                      : "Approved conversion could not start.",
-                  phase: "failed",
-                }),
-              );
-            }
-          }}
+          onApproveProcessing={approveAssetConversion}
           onDeleteAsset={async (assetId) => {
             try {
               await deleteAsset(assetId);

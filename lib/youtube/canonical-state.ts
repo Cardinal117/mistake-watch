@@ -53,3 +53,13 @@ export function expectedYouTubePositionAt(
     state.positionSeconds + elapsedSeconds * state.playbackRate,
   );
 }
+
+export function isYouTubePositionWithinTolerance(
+  state: CanonicalPlaybackState,
+  localPositionSeconds: number,
+  clientNowMs: number,
+  toleranceSeconds: number,
+) {
+  const expectedPositionSeconds = expectedYouTubePositionAt(state, clientNowMs);
+  return Math.abs(localPositionSeconds - expectedPositionSeconds) <= toleranceSeconds;
+}

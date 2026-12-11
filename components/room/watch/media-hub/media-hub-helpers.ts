@@ -1,6 +1,9 @@
 export { mediaAssetToHubItem } from "../library/media-asset-item";
 import { parseUploadedAssetReference } from "@/lib/media/uploaded-playback-reference";
-import { createUploadedPlaybackSessionReference } from "@/lib/media/uploaded-room-session-client";
+import {
+  createUploadedPlaybackSessionReference,
+  rememberUploadedSessionAsset,
+} from "@/lib/media/uploaded-room-session-client";
 import type {
   LoadSourceInput,
   MediaLibraryAsset,
@@ -130,6 +133,7 @@ export async function createUploadedPlaybackSession(input: {
   const payload = (await response.json()) as {
     error?: string;
     session?: {
+      assetId?: string;
       id: string;
     };
   };
@@ -137,6 +141,11 @@ export async function createUploadedPlaybackSession(input: {
   if (!response.ok || !payload.session) {
     throw new Error(payload.error ?? "Uploaded media session could not start.");
   }
+
+  rememberUploadedSessionAsset(
+    payload.session.id,
+    payload.session.assetId ?? input.assetId,
+  );
 
   return payload.session;
 }
