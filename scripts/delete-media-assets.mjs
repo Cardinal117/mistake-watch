@@ -1,237 +1,253 @@
-import crypto from "node:crypto";
-import fs from "node:fs";
 import path from "node:path";
+
+import {
+  deleteR2Object,
+  formatBytes,
+  getR2Config,
+  getSupabaseConfig,
+  headR2Object,
+  loadDotEnv,
+  supabaseRequest,
+} from "./lib/r2-cli-helpers.mjs";
 
 loadDotEnv(path.join(process.cwd(), ".env.local"));
 
-const assetIds = process.argv.slice(2);
+const parsed = parseArgs(process.argv.slice(2));
 
-if (assetIds.length === 0) {
-  console.error("Usage: node scripts/delete-media-assets.mjs <asset-id...>");
+if (!parsed.folderId && parsed.assetIds.length === 0) {
+  console.error(
+    "Usage: node scripts/delete-media-assets.mjs [--dry-run] [--folder-id <uuid>] [--exclude <asset-id>...] [--delete-folder] [<asset-id...>]",
+  );
   process.exit(1);
 }
 
-const supabaseUrl = readRequiredEnv("NEXT_PUBLIC_SUPABASE_URL").replace(/\/+$/, "");
-const supabaseSecretKey = readRequiredEnv("SUPABASE_SECRET_KEY");
-const r2Config = {
-  accessKeyId: readRequiredEnv("CLOUDFLARE_R2_ACCESS_KEY_ID"),
-  bucket: readRequiredEnv("CLOUDFLARE_R2_BUCKET"),
-  endpoint: readRequiredEnv("CLOUDFLARE_R2_ENDPOINT").replace(/\/+$/, ""),
-  secretAccessKey: readRequiredEnv("CLOUDFLARE_R2_SECRET_ACCESS_KEY"),
-};
+const supabase = getSupabaseConfig();
+const r2 = getR2Config();
+const excludeSet = new Set(parsed.excludeIds);
+const assets = await resolveTargetAssets({
+  assetIds: parsed.assetIds,
+  excludeSet,
+  folderId: parsed.folderId,
+  supabase,
+});
 
-const assets = await fetchAssets(assetIds);
-const foundIds = new Set(assets.map((asset) => asset.id));
-const missingIds = assetIds.filter((assetId) => !foundIds.has(assetId));
+if (assets.length === 0) {
+  console.log("No matching media assets to delete.");
+  process.exit(0);
+}
 
-if (missingIds.length > 0) {
-  throw new Error(`Asset IDs not found: ${missingIds.join(", ")}`);
+const sessionCounts = await fetchSessionCounts(
+  supabase,
+  assets.map((asset) => asset.id),
+);
+
+console.log(
+  `${parsed.dryRun ? "[DRY RUN] " : ""}Target media assets (${assets.length}):`,
+);
+
+let totalR2Bytes = 0;
+let totalKeys = 0;
+let totalSessions = 0;
+
+for (const asset of assets) {
+  const keys = collectR2Keys(asset);
+  const sessions = sessionCounts.get(asset.id) ?? 0;
+  totalSessions += sessions;
+  totalKeys += keys.length;
+
+  console.log(
+    `\n- ${asset.title} (${asset.id}) | dbSize=${formatBytes(asset.file_size_bytes || 0)} | room_media_sessions=${sessions}`,
+  );
+
+  for (const key of keys) {
+    const head = await headR2Object(r2, key).catch(() => ({
+      contentLength: null,
+      exists: false,
+    }));
+
+    if (head.exists && head.contentLength !== null) {
+      totalR2Bytes += head.contentLength;
+    }
+
+    console.log(
+      `    R2 key: ${key} (${head.exists ? formatBytes(head.contentLength ?? 0) : "missing in R2"})`,
+    );
+  }
+}
+
+let folderInfo = null;
+
+if (parsed.deleteFolder && parsed.folderId) {
+  const rows = await supabaseRequest(
+    supabase,
+    `media_folders?id=eq.${encodeURIComponent(parsed.folderId)}&select=id,name`,
+  );
+  folderInfo = rows[0] ?? null;
+}
+
+console.log(
+  `\nSummary: ${assets.length} asset(s), ${totalSessions} room_media_sessions row(s), ${totalKeys} R2 key(s) (~${formatBytes(totalR2Bytes)} live in R2)${folderInfo ? `, plus delete folder "${folderInfo.name}" (${folderInfo.id}) if empty` : ""}.`,
+);
+
+if (parsed.dryRun) {
+  console.log("[DRY RUN] No database rows or R2 objects were modified.");
+  process.exit(0);
 }
 
 for (const asset of assets) {
-  console.log(`Deleting asset: ${asset.title} (${asset.id})`);
-  const objectKeys = Array.from(
-    new Set(
-      [asset.r2_object_key, asset.thumbnail_object_key].filter(
-        (objectKey) => typeof objectKey === "string" && objectKey.length > 0,
-      ),
-    ),
-  );
-
-  for (const objectKey of objectKeys) {
-    await deleteR2Object(objectKey);
-    console.log(`Deleted R2 object: ${objectKey}`);
-  }
-
-  await deleteAssetRow(asset.id);
-  console.log(`Deleted media_assets row: ${asset.id}`);
-}
-
-async function fetchAssets(ids) {
-  const query = new URLSearchParams({
-    id: `in.(${ids.join(",")})`,
-    select: "id,title,r2_object_key,thumbnail_object_key",
-  });
-  const response = await fetch(`${supabaseUrl}/rest/v1/media_assets?${query}`, {
-    headers: supabaseHeaders(),
-  });
-
-  if (!response.ok) {
-    const body = await response.text().catch(() => "");
-
-    throw new Error(`Asset lookup failed: ${response.status} ${body}`);
-  }
-
-  return response.json();
-}
-
-async function deleteAssetRow(assetId) {
-  const response = await fetch(
-    `${supabaseUrl}/rest/v1/media_assets?id=eq.${encodeURIComponent(assetId)}`,
+  console.log(`\nDeleting asset: ${asset.title} (${asset.id})`);
+  await supabaseRequest(
+    supabase,
+    `room_media_sessions?media_asset_id=eq.${encodeURIComponent(asset.id)}`,
     {
-      headers: {
-        ...supabaseHeaders(),
-        Prefer: "return=minimal",
-      },
+      headers: { Prefer: "return=minimal" },
       method: "DELETE",
     },
   );
+  console.log(`  Cleared room_media_sessions for ${asset.id}`);
 
-  if (!response.ok) {
-    const body = await response.text().catch(() => "");
+  await supabaseRequest(
+    supabase,
+    `media_assets?id=eq.${encodeURIComponent(asset.id)}`,
+    {
+      headers: { Prefer: "return=minimal" },
+      method: "DELETE",
+    },
+  );
+  console.log(`  Deleted media_assets row: ${asset.id}`);
 
-    throw new Error(`Asset row delete failed: ${response.status} ${body}`);
+  for (const key of collectR2Keys(asset)) {
+    await deleteR2Object(r2, key);
+    console.log(`  Deleted R2 object: ${key}`);
   }
 }
 
-async function deleteR2Object(objectKey) {
-  const deleteUrl = signR2Url({
-    config: r2Config,
-    expiresSeconds: 15 * 60,
-    method: "DELETE",
-    objectKey,
-  });
-  const response = await fetch(deleteUrl, { method: "DELETE" });
+if (parsed.deleteFolder && parsed.folderId) {
+  const remaining = await supabaseRequest(
+    supabase,
+    `media_assets?folder_id=eq.${encodeURIComponent(parsed.folderId)}&select=id`,
+  );
 
-  if (!response.ok && response.status !== 404) {
-    const body = await response.text().catch(() => "");
-
-    throw new Error(`R2 delete failed: ${response.status} ${body}`);
+  if (remaining.length > 0) {
+    console.log(
+      `Folder ${parsed.folderId} still has ${remaining.length} remaining asset(s); skipping folder deletion.`,
+    );
+  } else {
+    await supabaseRequest(
+      supabase,
+      `media_folders?id=eq.${encodeURIComponent(parsed.folderId)}`,
+      {
+        headers: { Prefer: "return=minimal" },
+        method: "DELETE",
+      },
+    );
+    console.log(`Deleted empty media_folders row: ${parsed.folderId}`);
   }
 }
 
-function supabaseHeaders() {
-  return {
-    apikey: supabaseSecretKey,
-    Authorization: `Bearer ${supabaseSecretKey}`,
-  };
+function collectR2Keys(asset) {
+  return Array.from(
+    new Set(
+      [
+        asset.r2_object_key,
+        asset.source_object_key,
+        asset.processed_object_key,
+        asset.thumbnail_object_key,
+        asset.waveform_peaks_key,
+      ]
+        .filter((k) => typeof k === "string")
+        .map((k) => k.trim())
+        .filter(Boolean),
+    ),
+  );
 }
 
-function signR2Url(input) {
-  const now = new Date();
-  const amzDate = toAmzDate(now);
-  const dateStamp = amzDate.slice(0, 8);
-  const service = "s3";
-  const region = "auto";
-  const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
-  const endpoint = new URL(input.config.endpoint);
-  const canonicalUri = `/${input.config.bucket}/${input.objectKey
-    .split("/")
-    .map((part) => encodeURIComponent(part))
-    .join("/")}`;
-  const signedHeaders = "host";
+async function resolveTargetAssets({ assetIds, excludeSet, folderId, supabase }) {
+  const selectFields =
+    "id,title,folder_id,file_size_bytes,r2_object_key,source_object_key,processed_object_key,thumbnail_object_key,waveform_peaks_key";
+  const byId = new Map();
+
+  if (folderId) {
+    const folderRows = await supabaseRequest(
+      supabase,
+      `media_assets?folder_id=eq.${encodeURIComponent(folderId)}&select=${selectFields}&order=title.asc`,
+    );
+
+    for (const row of folderRows) {
+      if (!excludeSet.has(row.id)) {
+        byId.set(row.id, row);
+      }
+    }
+  }
+
+  const filteredIds = assetIds.filter((id) => !excludeSet.has(id));
+
+  if (filteredIds.length > 0) {
+    const query = new URLSearchParams({
+      id: `in.(${filteredIds.join(",")})`,
+      select: selectFields,
+    });
+    const rows = await supabaseRequest(supabase, `media_assets?${query}`);
+    const foundIds = new Set(rows.map((r) => r.id));
+    const missing = filteredIds.filter((id) => !foundIds.has(id));
+
+    if (missing.length > 0) {
+      throw new Error(`Asset IDs not found: ${missing.join(", ")}`);
+    }
+
+    for (const row of rows) {
+      byId.set(row.id, row);
+    }
+  }
+
+  return Array.from(byId.values());
+}
+
+async function fetchSessionCounts(supabase, assetIds) {
+  const counts = new Map();
+
+  if (assetIds.length === 0) {
+    return counts;
+  }
+
   const query = new URLSearchParams({
-    "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
-    "X-Amz-Credential": `${input.config.accessKeyId}/${credentialScope}`,
-    "X-Amz-Date": amzDate,
-    "X-Amz-Expires": String(input.expiresSeconds),
-    "X-Amz-SignedHeaders": signedHeaders,
+    media_asset_id: `in.(${assetIds.join(",")})`,
+    select: "id,media_asset_id",
   });
-  const canonicalQueryString = Array.from(query.entries())
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([key, value]) => `${encodeRfc3986(key)}=${encodeRfc3986(value)}`)
-    .join("&");
-  const canonicalHeaders = `host:${endpoint.host}\n`;
-  const canonicalRequest = [
-    input.method,
-    canonicalUri,
-    canonicalQueryString,
-    canonicalHeaders,
-    signedHeaders,
-    "UNSIGNED-PAYLOAD",
-  ].join("\n");
-  const stringToSign = [
-    "AWS4-HMAC-SHA256",
-    amzDate,
-    credentialScope,
-    sha256Hex(canonicalRequest),
-  ].join("\n");
-  const signingKey = getSignatureKey(
-    input.config.secretAccessKey,
-    dateStamp,
-    region,
-    service,
-  );
-  const signature = hmacHex(signingKey, stringToSign);
+  const rows = await supabaseRequest(supabase, `room_media_sessions?${query}`);
 
-  return `${input.config.endpoint}/${input.config.bucket}/${input.objectKey
-    .split("/")
-    .map((part) => encodeURIComponent(part))
-    .join("/")}?${canonicalQueryString}&X-Amz-Signature=${signature}`;
-}
-
-function getSignatureKey(secretKey, dateStamp, regionName, serviceName) {
-  const dateKey = hmacBuffer(`AWS4${secretKey}`, dateStamp);
-  const dateRegionKey = hmacBuffer(dateKey, regionName);
-  const dateRegionServiceKey = hmacBuffer(dateRegionKey, serviceName);
-
-  return hmacBuffer(dateRegionServiceKey, "aws4_request");
-}
-
-function hmacBuffer(key, value) {
-  return crypto.createHmac("sha256", key).update(value).digest();
-}
-
-function hmacHex(key, value) {
-  return crypto.createHmac("sha256", key).update(value).digest("hex");
-}
-
-function sha256Hex(value) {
-  return crypto.createHash("sha256").update(value).digest("hex");
-}
-
-function toAmzDate(date) {
-  return date.toISOString().replace(/[:-]|\.\d{3}/g, "");
-}
-
-function encodeRfc3986(value) {
-  return encodeURIComponent(value).replace(/[!'()*]/g, (character) =>
-    `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-}
-
-function readRequiredEnv(name) {
-  const value = process.env[name];
-
-  if (!value) {
-    throw new Error(`Missing required environment variable: ${name}`);
+  for (const row of rows) {
+    counts.set(row.media_asset_id, (counts.get(row.media_asset_id) ?? 0) + 1);
   }
 
-  return value;
+  return counts;
 }
 
-function loadDotEnv(filePath) {
-  if (!fs.existsSync(filePath)) {
-    return;
-  }
+function parseArgs(argv) {
+  const assetIds = [];
+  const excludeIds = [];
+  let deleteFolder = false;
+  let dryRun = false;
+  let folderId = null;
 
-  const content = fs.readFileSync(filePath, "utf8");
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
 
-  for (const line of content.split(/\r?\n/)) {
-    const trimmed = line.trim();
-
-    if (!trimmed || trimmed.startsWith("#")) {
-      continue;
-    }
-
-    const separatorIndex = trimmed.indexOf("=");
-
-    if (separatorIndex === -1) {
-      continue;
-    }
-
-    const key = trimmed.slice(0, separatorIndex).trim();
-    let value = trimmed.slice(separatorIndex + 1).trim();
-
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
-    }
-
-    if (!process.env[key]) {
-      process.env[key] = value;
+    if (arg === "--dry-run") {
+      dryRun = true;
+    } else if (arg === "--delete-folder") {
+      deleteFolder = true;
+    } else if (arg === "--folder-id") {
+      folderId = argv[++i] ?? null;
+    } else if (arg === "--exclude") {
+      const id = argv[++i];
+      if (id) excludeIds.push(id);
+    } else if (arg.startsWith("-")) {
+      throw new Error(`Unknown flag: ${arg}`);
+    } else {
+      assetIds.push(arg);
     }
   }
+
+  return { assetIds, deleteFolder, dryRun, excludeIds, folderId };
 }

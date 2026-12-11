@@ -15,7 +15,9 @@ export {
 } from "./contracts";
 export {
   createMediaFolder,
+  deleteMediaFolder,
   listMediaFolders,
+  renameMediaFolder,
   updateMediaFolderSort,
 } from "./folders/service";
 export { listReadyMediaAssets } from "./library/catalogue";

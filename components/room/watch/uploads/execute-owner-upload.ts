@@ -4,6 +4,7 @@ import {
   resolveMediaAssetDisplayState,
   resolveUploadProgressDisplayState,
 } from "@/lib/media/processing-display-state";
+import { resolveUploadMimeType } from "@/lib/media/upload-mime";
 import type { SignalDisplayState } from "@/lib/status/display-state";
 import type { MediaLibraryAsset } from "../contracts";
 import { captureAndUploadPoster } from "../media-hub/media-hub-helpers";
@@ -41,6 +42,7 @@ export async function executeOwnerUploadFile(input: {
     }),
   );
 
+  const uploadMimeType = resolveUploadMimeType(file);
   const [clientInspection, durationSeconds] = await Promise.all([
     inspectUploadFile(file),
     readUploadDuration(file),
@@ -51,7 +53,7 @@ export async function executeOwnerUploadFile(input: {
       fileSizeBytes: file.size,
       folderId,
       folderName: null,
-      mimeType: file.type || "application/octet-stream",
+      mimeType: uploadMimeType,
     }),
     headers: { "Content-Type": "application/json" },
     method: "POST",
@@ -96,6 +98,7 @@ export async function executeOwnerUploadFile(input: {
           throw error;
         })
       : await uploadSingleFileToR2({
+          contentType: uploadMimeType,
           file,
           onProgress: (progress, detail) => {
             onStatus(

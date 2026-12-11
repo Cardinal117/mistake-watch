@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { RefObject } from "react";
 import {
   Database,
@@ -31,7 +31,7 @@ import type {
   WatchMediaHubItem,
 } from "../contracts";
 import {
-  mediaHubItemToQueueInput,
+  runFolderQueueAction,
   sortUploadedLibraryItems,
 } from "../media-hub/media-hub-helpers";
 import { isLiveMediaHubItem } from "../presentation";
@@ -117,6 +117,10 @@ export function UploadedMediaLibrary({
   const selectedFolder = folders.find(
     (folder) => folder.id === selectedFolderId,
   );
+  const [folderActionError, setFolderActionError] = useState<string | null>(
+    null,
+  );
+  const [folderActionPending, setFolderActionPending] = useState(false);
   const resultRevision = useMemo(() => getResultRevision(assets), [assets]);
   const progressiveResetKey = [
     searchQuery,
@@ -151,44 +155,31 @@ export function UploadedMediaLibrary({
   const { folderCounts, hiddenCount, liveCount, unsortedCount } =
     catalogueSummary;
 
-  function addMediaItem(item: WatchMediaHubItem, isPlayNext = false) {
-    const input = mediaHubItemToQueueInput(item, { isPlayNext });
-
-    if (input) {
-      onAddQueueItem?.(input);
-    }
-  }
-
-  function playItem(item: WatchMediaHubItem) {
-    if (item.status === "queued") {
-      onPlayQueueItem?.(item.id);
+  async function queueFolder(action: "append" | "next" | "play") {
+    if (folderActionItems.length === 0 || folderActionPending) {
       return;
     }
 
-    if (!item.sourceType || !item.sourceUrl) {
-      return;
+    setFolderActionError(null);
+    setFolderActionPending(action === "play");
+    try {
+      await runFolderQueueAction({
+        action,
+        items: folderActionItems,
+        onAddQueueItem,
+        onLoadSource,
+        onPlayQueueItem,
+        roomId,
+      });
+    } catch (error) {
+      setFolderActionError(
+        error instanceof Error
+          ? error.message
+          : "Folder playback could not start.",
+      );
+    } finally {
+      setFolderActionPending(false);
     }
-
-    onLoadSource?.({
-      sourceTitle: item.title,
-      sourceType: item.sourceType,
-      sourceUrl: item.sourceUrl,
-    });
-  }
-
-  function queueFolder(action: "append" | "next" | "play") {
-    if (folderActionItems.length === 0) {
-      return;
-    }
-
-    if (action === "play") {
-      const [first, ...rest] = folderActionItems;
-      playItem(first);
-      rest.forEach((item) => addMediaItem(item));
-      return;
-    }
-
-    folderActionItems.forEach((item) => addMediaItem(item, action === "next"));
   }
 
   async function updateSort(value: string) {
@@ -377,8 +368,12 @@ export function UploadedMediaLibrary({
                 </select>
                 <button
                   className="inline-flex h-9 items-center justify-center gap-2 rounded-sm border border-primary-fixed-dim/35 bg-primary-fixed-dim/10 px-3 text-label-sm font-semibold text-primary-fixed-dim transition hover:bg-primary-fixed-dim/16 disabled:cursor-not-allowed disabled:opacity-45"
-                  disabled={!canLoadSource || folderActionItems.length === 0}
-                  onClick={() => queueFolder("play")}
+                  disabled={
+                    !canLoadSource ||
+                    folderActionItems.length === 0 ||
+                    folderActionPending
+                  }
+                  onClick={() => void queueFolder("play")}
                   type="button"
                 >
                   <Play className="h-3.5 w-3.5" aria-hidden />
@@ -387,7 +382,7 @@ export function UploadedMediaLibrary({
                 <button
                   className="inline-flex h-9 items-center justify-center gap-2 rounded-sm border border-white/10 bg-background/20 px-3 text-label-sm font-semibold text-primary-fixed-dim transition hover:bg-primary-fixed-dim/12 disabled:cursor-not-allowed disabled:opacity-45"
                   disabled={!canAddQueue || folderActionItems.length === 0}
-                  onClick={() => queueFolder("next")}
+                  onClick={() => void queueFolder("next")}
                   type="button"
                 >
                   <ListPlus className="h-3.5 w-3.5" aria-hidden />
@@ -396,7 +391,7 @@ export function UploadedMediaLibrary({
                 <button
                   className="inline-flex h-9 items-center justify-center gap-2 rounded-sm border border-white/10 bg-background/20 px-3 text-label-sm font-semibold text-primary-fixed-dim transition hover:bg-primary-fixed-dim/12 disabled:cursor-not-allowed disabled:opacity-45"
                   disabled={!canAddQueue || folderActionItems.length === 0}
-                  onClick={() => queueFolder("append")}
+                  onClick={() => void queueFolder("append")}
                   type="button"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden />
@@ -406,6 +401,11 @@ export function UploadedMediaLibrary({
             ) : null}
           </div>
         </div>
+        {folderActionError ? (
+          <p className="text-label-sm text-error" role="alert">
+            {folderActionError}
+          </p>
+        ) : null}
       </div>
 
       {assets.length > 0 ? (

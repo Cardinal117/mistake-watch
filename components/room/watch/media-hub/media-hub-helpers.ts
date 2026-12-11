@@ -1,14 +1,80 @@
 export { mediaAssetToHubItem } from "../library/media-asset-item";
+import { parseUploadedAssetReference } from "@/lib/media/uploaded-playback-reference";
+import { createUploadedPlaybackSessionReference } from "@/lib/media/uploaded-room-session-client";
 import type {
+  LoadSourceInput,
   MediaLibraryAsset,
   MediaFolder,
   MediaFolderSortDirection,
   MediaFolderSortKey,
+  QueueItemInput,
   WatchMediaHubItem,
 } from "../contracts";
 import { parseDurationSeconds } from "../presentation";
 import { captureVideoPoster } from "../uploads/media-inspection";
 import { uploadBlobToR2 } from "../uploads/upload-transport";
+
+export async function resolvePlayableHubSource(
+  item: WatchMediaHubItem,
+  roomId: string,
+): Promise<LoadSourceInput | null> {
+  if (!item.sourceType || !item.sourceUrl) {
+    return null;
+  }
+
+  const assetId = parseUploadedAssetReference(item.sourceUrl);
+  const sourceUrl = assetId
+    ? await createUploadedPlaybackSessionReference({ assetId, roomId })
+    : item.sourceUrl;
+
+  return {
+    sourceTitle: item.title,
+    sourceType: assetId ? "direct" : item.sourceType,
+    sourceUrl,
+  };
+}
+
+export async function runFolderQueueAction(input: {
+  action: "append" | "next" | "play";
+  items: WatchMediaHubItem[];
+  onAddQueueItem?(queueInput: QueueItemInput): void;
+  onLoadSource?(loadInput: LoadSourceInput): void;
+  onPlayQueueItem?(queueItemId: string): void;
+  roomId: string;
+}) {
+  const { action, items, onAddQueueItem, onLoadSource, onPlayQueueItem, roomId } =
+    input;
+
+  if (items.length === 0) {
+    return;
+  }
+
+  const enqueue = (item: WatchMediaHubItem, isPlayNext = false) => {
+    const queueInput = mediaHubItemToQueueInput(item, { isPlayNext });
+    if (queueInput) {
+      onAddQueueItem?.(queueInput);
+    }
+  };
+
+  if (action === "play") {
+    const [first, ...rest] = items;
+
+    if (first.status === "queued") {
+      onPlayQueueItem?.(first.id);
+    } else {
+      const source = await resolvePlayableHubSource(first, roomId);
+      if (source) {
+        onLoadSource?.(source);
+      }
+    }
+
+    rest.forEach((item) => enqueue(item));
+    return;
+  }
+
+  const ordered = action === "next" ? [...items].reverse() : items;
+  ordered.forEach((item) => enqueue(item, action === "next"));
+}
 
 export async function moveAssetToFolder(
   assetId: string,
@@ -189,6 +255,11 @@ export function filterUploadedLibraryItems({
   });
 }
 
+const naturalNameCollator = new Intl.Collator("en", {
+  numeric: true,
+  sensitivity: "base",
+});
+
 export function sortUploadedLibraryItems(
   items: WatchMediaHubItem[],
   folder: MediaFolder | null,
@@ -199,7 +270,7 @@ export function sortUploadedLibraryItems(
 
   return [...items].sort((first, second) => {
     if (sortKey === "name") {
-      return first.title.localeCompare(second.title) * multiplier;
+      return naturalNameCollator.compare(first.title, second.title) * multiplier;
     }
 
     if (sortKey === "duration_seconds") {
