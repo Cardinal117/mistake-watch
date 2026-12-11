@@ -93,8 +93,7 @@ export function useLiveRoom(room: RoomSnapshot): LiveRoomState {
     Boolean(
       currentMember?.role === "host" ||
       (currentLiveParticipant?.status === "online" &&
-        (currentLivePermission?.canAddQueue ||
-          currentLivePermission?.canManageQueue)),
+        currentLivePermission?.canManageQueue),
     );
   const latestPlayRequest = useLatestPlayRequest({
     actorMemberId: currentMember?.id,
@@ -594,14 +593,35 @@ export function useLiveRoom(room: RoomSnapshot): LiveRoomState {
       return;
     }
 
-    void reducers.reportMediaFailure({
-      actorMemberId: currentMember.id,
-      allowAutoplayAdvance: input.allowAutoplayAdvance,
-      expectedActiveQueueItemId: session.activeQueueItemId ?? undefined,
-      expectedPlaybackOccurrenceId: session.playbackOccurrenceId ?? undefined,
-      expectedSourceUrl: session.sourceUrl,
-      failureCode: input.failureCode,
-      roomId: room.id,
+    const nextQueueItem = predictNextQueueItem(snapshot);
+    const nextIsUploaded = Boolean(
+      parseUploadedAssetReference(nextQueueItem?.sourceUrl),
+    );
+    const isPermanentFailure =
+      input.failureCode === "removed-private" ||
+      input.failureCode === "embed-blocked";
+    const handoffToUploadedNext =
+      input.allowAutoplayAdvance &&
+      isPermanentFailure &&
+      session.queueAutoplayEnabled &&
+      nextIsUploaded;
+
+    void Promise.resolve(
+      reducers.reportMediaFailure({
+        actorMemberId: currentMember.id,
+        allowAutoplayAdvance: handoffToUploadedNext
+          ? false
+          : input.allowAutoplayAdvance,
+        expectedActiveQueueItemId: session.activeQueueItemId ?? undefined,
+        expectedPlaybackOccurrenceId: session.playbackOccurrenceId ?? undefined,
+        expectedSourceUrl: session.sourceUrl,
+        failureCode: input.failureCode,
+        roomId: room.id,
+      }),
+    ).then(() => {
+      if (handoffToUploadedNext) {
+        return advanceToNextQueueItem({ autoplay: true });
+      }
     });
   }
 

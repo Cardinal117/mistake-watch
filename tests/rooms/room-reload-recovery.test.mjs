@@ -13,8 +13,9 @@ function render(reason) {
   const stubs = {
     react: {
       useEffect: (fn) => fn(),
+      useLayoutEffect: (fn) => fn(),
       useMemo: (fn) => fn(),
-      useRef: () => ({ current: null }),
+      useRef: (value = null) => ({ current: value }),
     },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "next/dynamic": () => () => null,
@@ -30,7 +31,9 @@ function render(reason) {
         retryConnection: () => retries++,
       }),
     },
-    "@/lib/performance/room-transition": { completeRoomTransition() {} },
+    "@/components/ui/room-loading/provider": {
+      useRoomTransitions: () => null,
+    },
   };
   vm.runInNewContext(
     ts.transpileModule(

@@ -6,10 +6,10 @@ import type {
   MediaLibraryAsset,
 } from "../contracts";
 
-export function useMediaLibrary() {
+export function useMediaLibrary({ enabled = true }: { enabled?: boolean } = {}) {
   const [assets, setAssets] = useState<MediaLibraryAsset[]>([]);
   const [assetError, setAssetError] = useState<string | null>(null);
-  const [assetLoading, setAssetLoading] = useState(true);
+  const [assetLoading, setAssetLoading] = useState(enabled);
   const [libraryAccess, setLibraryAccess] = useState<MediaLibraryAccess | null>(
     null,
   );
@@ -56,6 +56,9 @@ export function useMediaLibrary() {
     }
   }, []);
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
     const frame = requestAnimationFrame(() => {
       void refreshMediaLibrary();
     });
@@ -63,7 +66,7 @@ export function useMediaLibrary() {
       cancelAnimationFrame(frame);
       generation.current += 1;
     };
-  }, [refreshMediaLibrary]);
+  }, [enabled, refreshMediaLibrary]);
   return {
     assetError,
     assetLoading,
@@ -75,3 +78,5 @@ export function useMediaLibrary() {
     setFolders,
   };
 }
+
+export type MediaLibraryState = ReturnType<typeof useMediaLibrary>;

@@ -204,11 +204,13 @@ If local browser QA is blocked by a stale Next/Turbopack process or lock, docume
 
 ## Production Deploy
 
-Deploy to Vercel production:
+Merging to `main` may not automatically publish to production unless Vercel GitHub auto-deploy is active. Deploy explicitly to Vercel production:
 
 ```bash
 npx vercel --prod
 ```
+
+If `npx vercel whoami` returns `login_required`, run `npx vercel login` (or supply `VERCEL_TOKEN`) before deploying, or trigger a production redeploy in the Vercel Dashboard.
 
 Primary production URL:
 
@@ -222,11 +224,69 @@ Vercel fallback alias:
 https://mistake-watch.vercel.app
 ```
 
-Health checks:
+Health & post-deploy verification:
 
 ```text
 https://watch.mistakestudios.com/api/health
+https://watch.mistakestudios.com/api/ready
 https://mistake-watch.vercel.app/api/health
+```
+
+After deploying new API routes, verify a newly added route responds with its expected auth/validation status (e.g., `401`/`403`, not `404`) on `https://watch.mistakestudios.com`.
+
+### Fresh Worktree Setup & Full Test Suite
+
+In any new git worktree, copy `.env.local` and install **both** root and Worker dependencies (Miniflare for `tests/media/range-gateway-runtime.test.mjs` lives in the Worker lockfile):
+
+```powershell
+npm ci --prefer-offline --fetch-retries=5
+npm ci --prefix workers/uploaded-media-gateway --prefer-offline --fetch-retries=5
+npm test
+npm run typecheck
+npm run lint
+npm run build
+npm run check:file-lengths
+```
+
+### Cloudflare Worker (`workers/uploaded-media-gateway`)
+
+Dry-run check:
+
+```powershell
+npm --prefix workers/uploaded-media-gateway run check
+```
+
+Before running `npm --prefix workers/uploaded-media-gateway run deploy`, verify whether `mistake-watch-uploaded-media-gateway` already exists on the target Cloudflare account (`wrangler whoami` / Workers list). First-time creation requires supplying `MEDIA_GATEWAY_ORIGIN_SECRET` via `--secrets-file`.
+
+### Supabase Migrations & Live Project Check
+
+Always verify the Supabase CLI points to the same project ref as `NEXT_PUBLIC_SUPABASE_URL` in `.env.local` before running `supabase db push` or remote CLI commands. Local CLI sessions may be authenticated to a different org; when in doubt, apply DDL migrations via the hosted Supabase SQL Editor for the project in `.env.local`.
+
+### R2 Media Operations (Local CLI — Zero CloudConvert Credits)
+
+Audit / clean up redundant raw `media/` sources (HEAD-verified playable) and orphaned R2 objects:
+
+```powershell
+node scripts/cleanup-r2-media.mjs                                  # read-only dry-run
+node scripts/cleanup-r2-media.mjs --apply --clean-stale-uploads    # live cleanup
+```
+
+Delete assets safely (clears `room_media_sessions`, then `media_assets`, then all 5 R2 object keys):
+
+```powershell
+node scripts/delete-media-assets.mjs --dry-run --folder-id <folder-uuid> --exclude <keep-asset-uuid>
+node scripts/delete-media-assets.mjs --folder-id <folder-uuid> --exclude <keep-asset-uuid>
+```
+
+Transcode locally (`H.264 High@4.1 yuv420p`, English stereo `AAC 48kHz 256k`, `+faststart`, smart poster) and upload directly to R2 + Supabase as `direct_ready` with bandwidth pacing (`--max-upload-mbps 34` keeps wire usage `<= 35 Mbps`):
+
+```powershell
+# Pass explicit episode files when season folders contain Featurettes/ or Soundtrack/
+node scripts/ingest-local-media-assets.mjs `
+  --owner-id <owner-uuid> `
+  --folder-name "Series Name" `
+  --audio-lang eng --crf 20 --preset medium --audio-bitrate 256k `
+  --max-upload-mbps 34 --skip-existing <episode-files...>
 ```
 
 ## Environment Variables

@@ -7,7 +7,7 @@ import {
   getSourceDisplayTitle,
   getYouTubeThumbnailUrl,
 } from "@/lib/player/source";
-import { getRoomSubscriptions } from "@/lib/spacetime/adapter";
+import { getDashboardRoomSubscriptions } from "@/lib/spacetime/adapter";
 import { getSpacetimeConfig } from "@/lib/spacetime/config";
 import { DbConnection } from "@/lib/spacetime/generated";
 import type {
@@ -111,7 +111,9 @@ export function DashboardLiveSections({
         connected
           .subscriptionBuilder()
           .onApplied(refreshLivePatches)
-          .subscribe(roomIds.flatMap((roomId) => getRoomSubscriptions(roomId)));
+          .subscribe(
+            roomIds.flatMap((roomId) => getDashboardRoomSubscriptions(roomId)),
+          );
 
         freshnessTimer = window.setInterval(refreshLivePatches, 15_000);
       })
@@ -169,22 +171,27 @@ function readLiveDashboardPatches(liveDb: DashboardLiveDb, roomIds: string[]) {
         participant.roomId === roomId && isOnlineParticipant(participant),
     ).length;
 
+    const liveName = session?.roomName?.trim();
     patches[roomId] = {
       duration: session ? getLiveStateLabel(session) : "Idle",
-      name: session?.roomName,
+      ...(liveName ? { name: liveName } : {}),
       nowPlaying: session ? getLiveNowPlayingLabel(session) : "No active media",
       participants: onlineCount,
-      sourceType:
-        session?.sourceType === "hls" || session?.sourceType === "youtube"
-          ? session.sourceType
-          : session?.sourceType
-            ? "direct"
-            : undefined,
-      sourceUrl: session?.sourceUrl ?? undefined,
-      thumbnailUrl:
-        session?.sourceType === "youtube" && session.sourceUrl
-          ? (getYouTubeThumbnailUrl(session.sourceUrl) ?? undefined)
-          : undefined,
+      ...(session
+        ? {
+            sourceType:
+              session.sourceType === "hls" || session.sourceType === "youtube"
+                ? session.sourceType
+                : session.sourceType
+                  ? "direct"
+                  : undefined,
+            sourceUrl: session.sourceUrl ?? undefined,
+            thumbnailUrl:
+              session.sourceType === "youtube" && session.sourceUrl
+                ? (getYouTubeThumbnailUrl(session.sourceUrl) ?? undefined)
+                : undefined,
+          }
+        : {}),
       updatedAt: onlineCount > 0 ? "Live now" : "No one online",
     };
   }

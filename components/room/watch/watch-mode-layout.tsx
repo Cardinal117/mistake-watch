@@ -8,26 +8,21 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
   ArrowLeft,
-  ChevronUp,
-  Minus,
-  GripHorizontal,
   Home,
   ListVideo,
   MoreHorizontal,
+  PanelRight,
   Plus,
   Users,
-  PanelRight,
-  ExternalLink,
   Search,
 } from "lucide-react";
 import { ListenModeTabs } from "../listen/header/header-tools";
-import { YouTubeMetadataLine } from "../youtube-metadata-line";
-import { PreferenceHeartButton } from "../listen/preference-heart-button";
-import { artistLabel } from "@/lib/ui/artist-label";
+import { useUploadedSessionAssetId } from "@/lib/media/uploaded-room-session-client";
 import { useMediaPreferences } from "@/lib/recommendations/use-media-preferences";
 import { RoomHomeToolbar } from "../shared/room-home-toolbar";
 import { MediaStage } from "../media-stage";
 import { TransportControls } from "../transport-controls";
+import type { RoomQueueItem } from "@/lib/rooms";
 import type { WatchModeLayoutProps } from "./contracts";
 import { getQueueItems } from "./presentation";
 import { useMediaLibrary } from "./media-hub/use-media-library";
@@ -36,7 +31,16 @@ import { WatchQueueRail } from "./watch-queue-rail";
 import { WatchArtworkBackdrop } from "./watch-artwork-backdrop";
 import { WatchMiniQueue } from "./watch-mini-queue";
 import { WatchRoomHeader } from "./watch-room-header";
-import { LazyMediaPoster } from "./library/lazy-media-poster";
+import {
+  resolveWatchActiveMedia,
+  resolveWatchPreferenceItem,
+} from "./watch-active-media";
+import {
+  WatchDockFrame,
+  WatchMinimizedBar,
+  WatchPlayingDetails,
+  WatchUpNextPreview,
+} from "./watch-player-chrome";
 import { useWatchViewport } from "./use-watch-viewport";
 import { useWatchDockBounds } from "./use-watch-dock-bounds";
 import { useWatchDock } from "./use-watch-dock";
@@ -90,7 +94,7 @@ export function WatchModeLayout({
   const [searchQuery, setSearchQuery] = useState("");
   const [cinemaReturn, setCinemaReturn] = useState<WatchWorkspace>("home");
   const [minimizedSource, setMinimizedSource] = useState<string | null>(null);
-  const restoreTouch = useRef<{ x: number; y: number } | null>(null);
+  const [manageMounted, setManageMounted] = useState(false);
   const restoreFocus = useRef<HTMLElement | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const {
@@ -119,7 +123,11 @@ export function WatchModeLayout({
     allowUploaded: library.libraryAccess?.canAccessUploadedCatalogue === true,
   });
   const items = useMemo(() => getQueueItems(liveRoom, room), [liveRoom, room]);
-  const { style: themeStyle, artwork } = useWatchTheme(liveRoom, items);
+  const { style: themeStyle, artwork } = useWatchTheme(
+    liveRoom,
+    items,
+    library.assets,
+  );
   useRoomBrandTheme(room.id, themeStyle);
   const upcoming = items.filter((i) => i.status === "queued");
   const connected = liveRoom.connectionStatus === "connected";
@@ -143,8 +151,21 @@ export function WatchModeLayout({
     account.status === "signed-in" &&
     account.accountStatus === "active" &&
     account.canUseCompactPlayback === true;
-  const activeItem = items.find((item) => item.status === "now");
   const sourceUrl = liveRoom.snapshot.session?.sourceUrl ?? "";
+  const resolvedSessionAssetId = useUploadedSessionAssetId(sourceUrl);
+  const activeMedia = resolveWatchActiveMedia<RoomQueueItem>({
+    items,
+    libraryAssets: library.assets,
+    resolvedSessionAssetId,
+    session: liveRoom.snapshot.session,
+  });
+  const activeItem = activeMedia.matchedQueueItem;
+  const preferenceItem = resolveWatchPreferenceItem({
+    activeAssetId: activeMedia.activeAssetId,
+    matchedLibraryAsset: activeMedia.matchedLibraryAsset,
+    matchedQueueItem: activeItem,
+    session: liveRoom.snapshot.session,
+  });
   const docked =
     hasSource && !cinema && (screen !== "home" || visibleHome === "browse");
 
@@ -168,6 +189,9 @@ export function WatchModeLayout({
       );
       return;
     }
+    if (next === "manage" && isOwner) {
+      setManageMounted(true);
+    }
     setScreen(next);
     setCinema(false);
     setFloating(false);
@@ -181,7 +205,6 @@ export function WatchModeLayout({
     );
   }
   function browse() {
-    if (screen === "manage") void library.refreshMediaLibrary();
     setScreen("home");
     setHomeView("browse");
     setCinema(false);
@@ -340,102 +363,26 @@ export function WatchModeLayout({
             onPointerDown={revealFullscreen}
             onFocusCapture={revealFullscreen}
           >
-            <div className="watch-paused-bar" hidden={!minimized}>
-              <button
-                className="watch-paused-grip"
-                aria-label="Move minimized player"
-                title="Drag to move. Arrow keys move; Shift moves precisely."
-                onKeyDown={dock.keyDown}
-                onPointerMove={dock.moveDrag}
-                onPointerDown={dock.startDrag}
-                onPointerUp={dock.endDrag}
-                onPointerCancel={dock.cancelDrag}
-                onLostPointerCapture={dock.cancelDrag}
-              >
-                <GripHorizontal aria-hidden />
-              </button>
-              <button
-                className="watch-paused-restore"
-                onPointerDown={(event) => {
-                  if (event.pointerType !== "touch") return;
-                  // Restore on the touch gesture itself: mobile browsers can
-                  // suppress a synthesized click after a captured dock drag.
-                  event.preventDefault();
-                  restoreTouch.current = { x: event.clientX, y: event.clientY };
-                }}
-                onPointerCancel={() => {
-                  restoreTouch.current = null;
-                }}
-                onPointerUp={(event) => {
-                  const start = restoreTouch.current;
-                  restoreTouch.current = null;
-                  if (
-                    event.pointerType === "touch" &&
-                    start &&
-                    Math.hypot(
-                      event.clientX - start.x,
-                      event.clientY - start.y,
-                    ) < 8
-                  ) {
-                    setMinimizedSource(null);
-                  }
-                }}
-                aria-label={`Restore player: ${liveRoom.snapshot.session?.sourceTitle ?? "Paused media"}`}
-                onClick={() => setMinimizedSource(null)}
-              >
-                <span className="watch-paused-art">
-                  {activeItem?.thumbnailUrl && (
-                    <LazyMediaPoster src={activeItem.thumbnailUrl} />
-                  )}
-                </span>
-                <span>
-                  <strong>
-                    {liveRoom.snapshot.session?.sourceTitle ?? "Paused media"}
-                  </strong>
-                  <small>{paused ? "Paused" : "Playing"}</small>
-                </span>
-                <ChevronUp aria-hidden />
-              </button>
-            </div>
-            <div className="watch-dock-frame">
-              <button
-                className="watch-drag-handle"
-                aria-label="Move player"
-                onKeyDown={dock.keyDown}
-                onPointerMove={dock.moveDrag}
-                onPointerDown={dock.startDrag}
-                onPointerUp={dock.endDrag}
-                onPointerCancel={dock.cancelDrag}
-                onLostPointerCapture={dock.cancelDrag}
-              >
-                <GripHorizontal />
-              </button>
-              <button
-                aria-label="Minimize player"
-                disabled={!paused && !canMinimizeWhilePlaying}
-                title={
-                  paused || canMinimizeWhilePlaying
-                    ? "Minimize player"
-                    : "Pause to minimize"
-                }
-                onClick={() => setMinimizedSource(sourceUrl)}
-              >
-                <Minus />
-              </button>
-              <button aria-label="Open cinema" onClick={openCinema}>
-                <PanelRight />
-              </button>
-              <button
-                className="watch-float-toggle"
-                aria-label={floating ? "Dock player" : "Float player"}
-                onClick={() => {
-                  setFloating(!floating);
-                  setMinimizedSource(null);
-                }}
-              >
-                <ExternalLink aria-hidden />
-              </button>
-            </div>
+            <WatchMinimizedBar
+              dock={dock}
+              minimized={minimized}
+              onRestore={() => setMinimizedSource(null)}
+              paused={paused}
+              thumbnailUrl={activeMedia.thumbnailUrl}
+              title={liveRoom.snapshot.session?.sourceTitle ?? "Paused media"}
+            />
+            <WatchDockFrame
+              canMinimizeWhilePlaying={canMinimizeWhilePlaying}
+              dock={dock}
+              floating={floating}
+              onMinimize={() => setMinimizedSource(sourceUrl)}
+              onOpenCinema={openCinema}
+              onToggleFloat={() => {
+                setFloating(!floating);
+                setMinimizedSource(null);
+              }}
+              paused={paused}
+            />
             <div
               className="watch-viewport room-stage-mode-panel"
               data-mode="watch"
@@ -444,6 +391,7 @@ export function WatchModeLayout({
             >
               <MediaStage
                 liveRoom={liveRoom}
+                poster={activeMedia.thumbnailUrl ?? undefined}
                 room={room}
                 showYouTubeControls={false}
               />
@@ -453,75 +401,21 @@ export function WatchModeLayout({
               room={room}
               presentation="watch"
             />
-            <div className="watch-playing-details">
-              <div>
-                <h2>
-                  {liveRoom.snapshot.session?.sourceTitle ??
-                    activeItem?.title ??
-                    "Now playing"}
-                </h2>
-                {activeItem && (
-                  <PreferenceHeartButton
-                    item={activeItem}
-                    preference={preferences.getPreference(activeItem)}
-                    onToggle={() =>
-                      void preferences.togglePreference(activeItem)
-                    }
-                    variant="inline"
-                  />
-                )}
-              </div>
-              <p>
-                {artistLabel(
-                  activeItem?.artist ??
-                    activeItem?.channelName ??
-                    "Room source",
-                )}
-              </p>
-              {liveRoom.snapshot.session?.sourceType === "youtube" && (
-                <YouTubeMetadataLine
-                  className="watch-playing-metadata"
-                  showChannel={false}
-                  sourceUrl={sourceUrl}
-                  tone="dynamic"
-                />
-              )}
-            </div>
+            <WatchPlayingDetails
+              activeItem={activeItem}
+              preferenceItem={preferenceItem}
+              preferences={preferences}
+              sourceTitle={liveRoom.snapshot.session?.sourceTitle}
+              sourceType={liveRoom.snapshot.session?.sourceType}
+              sourceUrl={sourceUrl}
+            />
             {fullscreenError && (
               <p className="watch-fullscreen-error" role="alert">
                 {fullscreenError}
               </p>
             )}
             {!cinema && (
-              <div className="watch-up-next">
-                <div className="watch-shelf-heading">
-                  <h3>
-                    Up next <small>{upcoming.length}</small>
-                  </h3>
-                  <button onClick={() => navigate("queue")}>View queue</button>
-                </div>
-                {upcoming.slice(0, 3).map((item, index) => (
-                  <button
-                    className="watch-up-next-item"
-                    key={item.id}
-                    onClick={() => navigate("queue")}
-                  >
-                    <span>{index + 1}</span>
-                    <span className="watch-up-next-art">
-                      {item.thumbnailUrl && (
-                        <LazyMediaPoster src={item.thumbnailUrl} />
-                      )}
-                    </span>
-                    <span>
-                      <strong>{item.title}</strong>
-                      <small>{item.duration}</small>
-                    </span>
-                  </button>
-                ))}
-                {!upcoming.length && (
-                  <p>Nothing queued yet. Find your next watch.</p>
-                )}
-              </div>
+              <WatchUpNextPreview onNavigate={navigate} upcoming={upcoming} />
             )}
           </section>
           <div className="watch-content" ref={contentRef} tabIndex={-1}>
@@ -550,6 +444,7 @@ export function WatchModeLayout({
             )}
             <div className="watch-home-content" hidden={workspace !== "home"}>
               <WatchBrowser
+                activeAssetId={activeMedia.activeAssetId}
                 library={library}
                 items={items}
                 liveRoom={liveRoom}
@@ -577,8 +472,11 @@ export function WatchModeLayout({
                   onManage={() => navigate("manage")}
                 />
               )}
-            {screen === "manage" && isOwner && (
-              <div className="watch-workspace-content">
+            {(manageMounted || (screen === "manage" && isOwner)) && isOwner && (
+              <div
+                className="watch-workspace-content"
+                hidden={screen !== "manage"}
+              >
                 <button
                   className="room-settings-back"
                   onClick={() => navigate("more")}
@@ -591,6 +489,7 @@ export function WatchModeLayout({
                   initialTab="uploads"
                   isOwner
                   items={items}
+                  library={library}
                   roomId={room.id}
                   canAddQueue={liveRoom.canAddQueue && connected}
                   canLoadSource={liveRoom.canManageAuthority && connected}

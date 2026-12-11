@@ -37,3 +37,30 @@ export function destroyYouTubePlayer(player: Partial<YoutubePlayer> | null) {
     player.destroy();
   }
 }
+
+export function applyYouTubePlayerVolume(
+  player: YoutubePlayer,
+  normalizedVolume: number,
+) {
+  const volume = Math.round(normalizedVolume * 100);
+  player.setVolume(volume);
+  if (volume > 0) {
+    player.unMute();
+  } else {
+    player.mute();
+  }
+}
+
+export function buildYouTubePlayerVars(
+  showNativeControls: boolean,
+  origin: string,
+) {
+  return {
+    autoplay: 0,
+    controls: showNativeControls ? 1 : 0,
+    enablejsapi: 1,
+    origin,
+    playsinline: 1,
+    rel: 0,
+  };
+}

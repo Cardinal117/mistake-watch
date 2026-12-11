@@ -31,6 +31,9 @@ export function BatchUploadQueue({
 }) {
   const activeCount = items.filter((item) => item.status === "active").length;
   const waitingCount = items.filter((item) => item.status === "waiting").length;
+  const processingCount = items.filter(
+    (item) => item.status === "processing",
+  ).length;
   const failedCount = items.filter((item) => item.status === "failed").length;
   const readyCount = items.filter((item) => item.status === "ready").length;
   const blockedCount = items.filter((item) => item.status === "blocked").length;
@@ -41,8 +44,8 @@ export function BatchUploadQueue({
         <div>
           <p className="technical-label text-primary-fixed-dim">Upload queue</p>
           <p className="mt-1 text-label-sm text-on-surface-variant">
-            One file uploads at a time. Waiting files continue if one item
-            fails.
+            One file transfers to storage at a time; cloud conversion runs in
+            the background so queued uploads keep moving.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -88,6 +91,7 @@ export function BatchUploadQueue({
       <div className="flex flex-wrap gap-2 text-[11px] text-on-surface-variant">
         <span>Active {activeCount}</span>
         <span>Waiting {waitingCount}</span>
+        {processingCount > 0 ? <span>Processing {processingCount}</span> : null}
         <span>Needs approval {blockedCount}</span>
         <span>Failed {failedCount}</span>
         <span>Ready {readyCount}</span>

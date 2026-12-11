@@ -340,6 +340,11 @@ export function mapLiveParticipants(
             (permissions
               ? permissions.canAddQueue === true
               : fallback?.permissions.queue === true);
+          const hasManageQueueAuthority =
+            isHost ||
+            (permissions
+              ? permissions.canManageQueue === true
+              : fallback?.permissions.manageQueue === true);
 
           return {
             id: participant.memberId,
@@ -355,7 +360,7 @@ export function mapLiveParticipants(
               browser: isHost || Boolean(permissions?.canControlBrowser),
               playback: isHost || Boolean(permissions?.canControlPlayback),
               queue: hasQueueAuthority,
-              manageQueue: hasQueueAuthority,
+              manageQueue: hasManageQueueAuthority,
             },
             role: isHost ? "host" : "guest",
             status: participant.status,

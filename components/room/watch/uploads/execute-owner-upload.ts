@@ -12,7 +12,6 @@ import { deriveUploadTitle } from "../presentation";
 import { inspectUploadFile, readUploadDuration } from "./media-inspection";
 import {
   markUploadSessionFailed,
-  pollMediaProcessing,
   uploadMultipartFileToR2,
   uploadSingleFileToR2,
 } from "./upload-transport";
@@ -179,19 +178,5 @@ export async function executeOwnerUploadFile(input: {
   }
 
   onStatus(resolveMediaAssetDisplayState(completedAsset));
-  const readyAsset = await pollMediaProcessing(completedAsset.id, onStatus);
-  setAssets((current) =>
-    current.map((item) => (item.id === readyAsset.id ? readyAsset : item)),
-  );
-  onStatus(resolveMediaAssetDisplayState(readyAsset));
-  onAssetReady?.(readyAsset);
-  if (readyAsset.posterStatus !== "ready") {
-    void captureAndUploadPoster(readyAsset, (asset) => {
-      setAssets((current) =>
-        current.map((item) => (item.id === asset.id ? asset : item)),
-      );
-    });
-  }
-
-  return readyAsset;
+  return completedAsset;
 }

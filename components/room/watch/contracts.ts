@@ -125,6 +125,7 @@ export type BatchUploadItemStatus =
   | "blocked"
   | "cancelled"
   | "failed"
+  | "processing"
   | "ready"
   | "waiting";
 

@@ -20,6 +20,17 @@ import {
   parseUploadedAssetReference,
   parseUploadedSessionReference,
 } from "@/lib/media/uploaded-playback-reference";
+import {
+  buildCanonicalPlaybackState,
+  getActivePlaybackKey,
+  playMedia,
+  resolveUploadedPlaybackUrl,
+  safeDurationSeconds,
+} from "@/lib/player/direct-media-helpers";
+import {
+  DirectMediaAutoplayButton,
+  DirectMediaErrorAlert,
+} from "./direct-media-alerts";
 
 type DirectMediaPlayerProps = {
   className?: string;
@@ -95,6 +106,7 @@ function DirectMediaPlayerCore({
   const [fullscreenControlsActive, setFullscreenControlsActive] =
     useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [reloadAttempt, setReloadAttempt] = useState(0);
   const source = canonicalState?.source;
   const sourceKind = source?.kind ?? null;
   const sourceUrl = source?.url ?? null;
@@ -318,7 +330,7 @@ function DirectMediaPlayerCore({
     media.load();
 
     return cleanup;
-  }, [roomId, sourceKind, sourceUrl]);
+  }, [reloadAttempt, roomId, sourceKind, sourceUrl]);
 
   useEffect(() => {
     function handleVolume(event: Event) {
@@ -522,6 +534,23 @@ function DirectMediaPlayerCore({
     publishMediaState("ended");
   }
 
+  function handleRetry() {
+    setLocalError(null);
+    setAutoplayBlocked(false);
+    setReloadAttempt((attempt) => attempt + 1);
+
+    if (
+      canControlPlaybackRef.current &&
+      canonicalStateRef.current?.status === "error"
+    ) {
+      setPlaybackStateRef.current({
+        playbackRate: 1,
+        positionSeconds: canonicalStateRef.current.positionSeconds,
+        status: "playing",
+      });
+    }
+  }
+
   const Element = mode === "listen" && !renderVideo ? "audio" : "video";
 
   return (
@@ -550,118 +579,19 @@ function DirectMediaPlayerCore({
         }}
       />
       {autoplayBlocked ? (
-        <button
-          className="absolute inset-x-4 bottom-28 z-20 mx-auto max-w-sm rounded-md border border-primary-fixed-dim/35 bg-surface/90 px-4 py-3 text-body-md font-semibold text-primary-fixed-dim backdrop-blur-xl"
-          onClick={() => {
+        <DirectMediaAutoplayButton
+          onStartPlayback={() => {
             const media = mediaRef.current;
 
             if (media) {
               void playMedia(media, setAutoplayBlocked);
             }
           }}
-          type="button"
-        >
-          Click to start synced playback
-        </button>
+        />
       ) : null}
       {localError ? (
-        <p
-          className="absolute inset-x-4 bottom-28 z-20 mx-auto max-w-md rounded-md border border-error/35 bg-surface/90 px-4 py-3 text-body-md text-error backdrop-blur-xl"
-          role="alert"
-        >
-          {localError}
-        </p>
+        <DirectMediaErrorAlert localError={localError} onRetry={handleRetry} />
       ) : null}
     </>
   );
-}
-
-function getActivePlaybackKey(state: CanonicalPlaybackState | null) {
-  if (!state?.source?.url) {
-    return null;
-  }
-
-  return `${state.activeQueueItemId ?? "source"}:${state.source.url}`;
-}
-
-function buildCanonicalPlaybackState(
-  liveRoom: LiveRoomState,
-  mode: PlaybackMode,
-): CanonicalPlaybackState | null {
-  const session = liveRoom.snapshot.session;
-
-  if (!session || !session.sourceUrl || !session.sourceType) {
-    return null;
-  }
-
-  return {
-    activeQueueItemId: session.activeQueueItemId,
-    controllerMemberId: null,
-    hostMemberId: session.hostMemberId,
-    mode,
-    playbackRate: 1,
-    positionSeconds: session.positionSeconds,
-    roomId: session.roomId,
-    serverUpdatedAtMs: session.serverUpdatedMs,
-    serverRevisionMs: session.serverRevisionMs,
-    playbackOccurrenceId: session.playbackOccurrenceId,
-    source: {
-      durationSeconds: session.sourceDurationSeconds ?? undefined,
-      kind:
-        session.sourceType === "hls" || session.sourceType === "youtube"
-          ? session.sourceType
-          : "direct",
-      title: session.sourceTitle ?? undefined,
-      url: session.sourceUrl,
-    },
-    status: session.status,
-  };
-}
-
-async function playMedia(
-  media: HTMLMediaElement,
-  setAutoplayBlocked: (blocked: boolean) => void,
-) {
-  try {
-    await media.play();
-    setAutoplayBlocked(false);
-  } catch (error) {
-    // pause(), seeking and load() can interrupt a pending play promise. The
-    // next sync tick may retry; this is not a browser permission denial.
-    if (
-      error &&
-      typeof error === "object" &&
-      "name" in error &&
-      error.name === "AbortError"
-    ) {
-      return;
-    }
-    setAutoplayBlocked(true);
-  }
-}
-
-async function resolveUploadedPlaybackUrl(input: {
-  roomId: string;
-  sessionId: string;
-}) {
-  const response = await fetch(
-    `/api/media/room-sessions/${encodeURIComponent(
-      input.sessionId,
-    )}/playback?roomId=${encodeURIComponent(input.roomId)}`,
-    { method: "GET" },
-  );
-  const payload = (await response.json()) as {
-    error?: string;
-    playbackUrl?: string;
-  };
-
-  if (!response.ok || !payload.playbackUrl) {
-    throw new Error(payload.error ?? "Uploaded media playback URL failed.");
-  }
-
-  return payload.playbackUrl;
-}
-
-function safeDurationSeconds(value: number) {
-  return Number.isFinite(value) && value > 0 ? Math.round(value) : undefined;
 }

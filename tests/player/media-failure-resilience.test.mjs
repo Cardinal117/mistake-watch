@@ -179,6 +179,14 @@ test("the room reducer is authority checked, stale safe, and propagates known pr
     /is_unavailable: item\.is_unavailable \|\| failure\.permanent/,
   );
   assert.match(reducer, /failure\.permanent[\s\S]*allow_autoplay_advance/);
+  assert.match(
+    reducer,
+    /resolveQueuePlaybackSource\(nextQueueItem\.source_url,\s*undefined\)/,
+  );
+  assert.doesNotMatch(
+    reducer,
+    /commitQueueAdvance\([\s\S]*nextQueueItem\.source_url/,
+  );
   assert.match(addReducer, /findKnownProblemQueueItem/);
   assert.match(
     addReducer,

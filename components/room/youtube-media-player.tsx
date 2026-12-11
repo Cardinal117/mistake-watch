@@ -1,5 +1,8 @@
 "use client";
-import { applyYouTubeCorrection } from "@/lib/youtube/apply-correction";
+import {
+  applyYouTubeCorrection,
+  executeYouTubeSyncCorrection,
+} from "@/lib/youtube/apply-correction";
 
 import {
   useCallback,
@@ -40,6 +43,8 @@ import {
   type YoutubePlayerEvent,
 } from "@/lib/youtube/iframe-api";
 import {
+  applyYouTubePlayerVolume,
+  buildYouTubePlayerVars,
   destroyYouTubePlayer,
   isUsableYouTubePlayer,
   safeNumber,
@@ -55,6 +60,7 @@ import {
 import {
   buildYouTubeCanonicalPlaybackState,
   expectedYouTubePositionAt,
+  isYouTubePositionWithinTolerance,
 } from "@/lib/youtube/canonical-state";
 import {
   isYouTubePlaying,
@@ -262,16 +268,12 @@ export function YoutubeMediaPlayer({
         return false;
       }
 
-      const expectedPositionSeconds = expectedYouTubePositionAt(
-        state,
-        Date.now(),
-      );
       const localPositionSeconds = safeNumber(player.getCurrentTime()) ?? 0;
-      const driftSeconds = Math.abs(
-        localPositionSeconds - expectedPositionSeconds,
+      const withinTolerance = isYouTubePositionWithinTolerance(
+        state, localPositionSeconds, Date.now(), toleranceSeconds,
       );
 
-      if (driftSeconds > toleranceSeconds) {
+      if (!withinTolerance) {
         hydratedAtMsRef.current = 0;
         hydratedPlaybackKeyRef.current = null;
         return false;
@@ -606,10 +608,7 @@ export function YoutubeMediaPlayer({
                 return;
               }
 
-              const startupVolume = Math.round(readStoredPlayerVolume() * 100);
-              player.setVolume(startupVolume);
-              if (startupVolume > 0) player.unMute();
-              else player.mute();
+              applyYouTubePlayerVolume(player, readStoredPlayerVolume());
               applyCanonicalVideoToPlayer(player);
               scheduleMetadataRefresh(player);
             },
@@ -618,14 +617,10 @@ export function YoutubeMediaPlayer({
             },
           },
           height: "100%",
-          playerVars: {
-            autoplay: 0,
-            controls: showNativeControls ? 1 : 0,
-            enablejsapi: 1,
-            origin: window.location.origin,
-            playsinline: 1,
-            rel: 0,
-          },
+          playerVars: buildYouTubePlayerVars(
+            showNativeControls,
+            window.location.origin,
+          ),
           videoId: initialVideoId,
           width: "100%",
         });
@@ -693,17 +688,7 @@ export function YoutubeMediaPlayer({
         return;
       }
 
-      const volume = Math.round(
-        (event as PlayerVolumeEvent).detail.volume * 100,
-      );
-
-      player.setVolume(volume);
-
-      if (volume > 0) {
-        player.unMute();
-      } else {
-        player.mute();
-      }
+      applyYouTubePlayerVolume(player, (event as PlayerVolumeEvent).detail.volume);
     }
 
     window.addEventListener(PLAYER_VOLUME_EVENT, handleVolume);
@@ -853,32 +838,12 @@ export function YoutubeMediaPlayer({
 
       applyingRemoteState.current = true;
 
-      switch (correction.kind) {
-        case "hard-seek":
-        case "seek":
-          player.seekTo(correction.targetPositionSeconds, true);
-          if (correction.shouldPlay && !isYouTubePlaying(localState)) {
-            player.playVideo();
-          }
-          break;
-        case "pause-and-seek":
-          player.pauseVideo();
-          player.seekTo(correction.targetPositionSeconds, true);
-          break;
-        case "play":
-          player.setPlaybackRate(correction.playbackRate);
-          player.playVideo();
-          break;
-        case "set-playback-rate":
-          player.setPlaybackRate(correction.playbackRate);
-          break;
-        case "user-interaction-required":
-          setAutoplayBlocked(true);
-          break;
-        case "none":
-        case "wait":
-          break;
-      }
+      executeYouTubeSyncCorrection({
+        correction,
+        isPlaying: isYouTubePlaying(localState),
+        onAutoplayBlocked: () => setAutoplayBlocked(true),
+        player,
+      });
 
       window.setTimeout(() => {
         applyingRemoteState.current = false;
