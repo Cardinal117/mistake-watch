@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useYouTubeVolume } from "./use-youtube-volume";
 import { Play } from "lucide-react";
 import {
   useYouTubePlayerStartupRecovery,
@@ -23,11 +24,7 @@ import {
   type CanonicalPlaybackState,
   type PlaybackStatus,
 } from "@/lib/player";
-import {
-  PLAYER_VOLUME_EVENT,
-  readStoredPlayerVolume,
-  type PlayerVolumeEvent,
-} from "@/lib/player/local-controls";
+import { readStoredPlayerVolume } from "@/lib/player/local-controls";
 import { reserveRuntimeErrorAutoSkip as reserveRuntimeErrorAutoSkipSlot } from "@/lib/player/media-failure-circuit";
 import { parseYouTubeVideoId } from "@/lib/player/source";
 import {
@@ -270,7 +267,10 @@ export function YoutubeMediaPlayer({
 
       const localPositionSeconds = safeNumber(player.getCurrentTime()) ?? 0;
       const withinTolerance = isYouTubePositionWithinTolerance(
-        state, localPositionSeconds, Date.now(), toleranceSeconds,
+        state,
+        localPositionSeconds,
+        Date.now(),
+        toleranceSeconds,
       );
 
       if (!withinTolerance) {
@@ -670,31 +670,24 @@ export function YoutubeMediaPlayer({
     showNativeControls,
   ]);
 
-  useEffect(() => {
+  const syncNow = useCallback(() => {
     const player = playerRef.current;
+    if (isUsableYouTubePlayer(player)) applyCanonicalVideoToPlayer(player);
+  }, [applyCanonicalVideoToPlayer]);
+  useEffect(
+    () => liveRoom.youtubeAutoplayPreparation?.onResume(syncNow),
+    [liveRoom.youtubeAutoplayPreparation, syncNow],
+  );
+  useEffect(syncNow, [
+    syncNow,
+    canonicalState?.status,
+    canonicalState?.positionSeconds,
+    canonicalState?.serverRevisionMs,
+    sourceUrl,
+    videoId,
+  ]);
 
-    if (!isUsableYouTubePlayer(player)) {
-      return;
-    }
-
-    applyCanonicalVideoToPlayer(player);
-  }, [applyCanonicalVideoToPlayer, canonicalState?.status, sourceUrl, videoId]);
-
-  useEffect(() => {
-    function handleVolume(event: Event) {
-      const player = playerRef.current;
-
-      if (!isUsableYouTubePlayer(player)) {
-        return;
-      }
-
-      applyYouTubePlayerVolume(player, (event as PlayerVolumeEvent).detail.volume);
-    }
-
-    window.addEventListener(PLAYER_VOLUME_EVENT, handleVolume);
-
-    return () => window.removeEventListener(PLAYER_VOLUME_EVENT, handleVolume);
-  }, []);
+  useYouTubeVolume(playerRef);
 
   useEffect(() => {
     function handleVisibilityChange() {
@@ -726,8 +719,7 @@ export function YoutubeMediaPlayer({
   useEffect(() => {
     const syncTimer = window.setInterval(() => {
       const player = playerRef.current;
-      // Room/presence updates must not restart the correction deadline. Read
-      // the latest committed playback state on the existing timer instead.
+      // Read playback on a stable timer despite unrelated room events.
       const canonicalState = canonicalStateRef.current;
       const source = canonicalState?.source;
 

@@ -7,6 +7,7 @@ export type YoutubePlayer = {
   getPlaybackRate(): number;
   getPlayerState(): number;
   getVideoData(): {
+    video_id?: string;
     title?: string;
   };
   cueVideoById(videoId: string, startSeconds?: number): void;

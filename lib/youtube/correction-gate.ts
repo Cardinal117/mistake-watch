@@ -4,7 +4,7 @@ import type { CanonicalPlaybackState, SyncCorrection } from "../player/types";
 // settle instead of restarting the provider's buffer on every room sync tick.
 const SETTLE_MS = 2500;
 const BUFFER_RETRY_MS = 8000;
-const PLAYING_DRIFT_SECONDS = 2;
+const PLAYING_DRIFT_SECONDS = 1.25;
 
 export class YouTubeCorrectionGate {
   private state: CanonicalPlaybackState | null = null;

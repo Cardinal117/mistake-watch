@@ -173,10 +173,17 @@ export function TransportControls({
       next={Boolean(nextQueueItem)}
       volume={volume}
       autoplay={queueAutoplayEnabled}
-      onPlayback={() => {
-        if (canControl)
-          setPlayback(session?.status === "playing" ? "paused" : "playing");
-      }}
+      sourceKey={JSON.stringify([
+        session?.sourceUrl,
+        session?.playbackOccurrenceId,
+        session?.activeQueueItemId,
+      ])}
+      revision={JSON.stringify([
+        session?.serverRevisionMs,
+        session?.positionSeconds,
+        session?.status,
+      ])}
+      onPlayback={setPlayback}
       onSeek={(value) => {
         if (canControl) seekTo(value);
       }}

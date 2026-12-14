@@ -42,6 +42,13 @@ export class PreparedYouTubeAutoplay {
   private current: PreparedSession | null = null;
   private pending: Pending | null = null;
   private allowed = false;
+  private wake?: () => void;
+  onResume(wake: () => void) {
+    this.wake = wake;
+    return () => {
+      if (this.wake === wake) this.wake = undefined;
+    };
+  }
   observe(
     session: PreparedSession | null,
     allowed: boolean,
@@ -109,6 +116,8 @@ export class PreparedYouTubeAutoplay {
       this.current.sourceUrl === intent.sourceUrl
     ) {
       this.pending.baseline = { ...this.current };
+      // Preserve the controller's user activation while waiting for PLAYING.
+      this.wake?.();
     } else this.cancel();
   }
   cancel(stop = true) {
@@ -124,7 +133,12 @@ export class PreparedYouTubeAutoplay {
   }
   apply(
     player: Pick<YoutubePlayer, "loadVideoById" | "playVideo"> &
-      Partial<Pick<YoutubePlayer, "pauseVideo">>,
+      Partial<
+        Pick<
+          YoutubePlayer,
+          "pauseVideo" | "getVideoData" | "getCurrentTime" | "seekTo"
+        >
+      >,
     session: PreparedSession,
     now = Date.now(),
     videoId = "",
@@ -142,7 +156,14 @@ export class PreparedYouTubeAutoplay {
       p.stop = () => player.pauseVideo?.();
       p.phase = "loading";
       p.started = now;
-      player.loadVideoById(videoId, p.baseline.positionSeconds);
+      const start = p.baseline.positionSeconds;
+      if (player.getVideoData?.().video_id === videoId) {
+        const current = player.getCurrentTime?.() ?? 0;
+        if (current < start - 0.25 || current > start + 1)
+          player.seekTo?.(start, true);
+      } else {
+        player.loadVideoById(videoId, start);
+      }
       player.playVideo();
     }
     if (now - p.started > 15000) {
@@ -166,11 +187,11 @@ export class PreparedYouTubeAutoplay {
     const position = player.getCurrentTime();
     if (
       !Number.isFinite(position) ||
-      position < p.baseline.positionSeconds ||
+      position < p.baseline.positionSeconds - 0.25 ||
       position > p.baseline.positionSeconds + 2
     )
       return;
     p.phase = "publishing";
-    p.commit(position, p.baseline);
+    p.commit(Math.max(position, p.baseline.positionSeconds), p.baseline);
   }
 }
