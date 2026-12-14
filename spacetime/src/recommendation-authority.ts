@@ -1,4 +1,4 @@
-import { SenderError, t } from "spacetimedb/server";
+import { Range, SenderError, t } from "spacetimedb/server";
 import { spacetimedb } from "./module-schema";
 import {
   isCurrentParticipantSession,
@@ -38,10 +38,19 @@ export const read_recommendation_event_outbox = spacetimedb.procedure(
         throw new SenderError("Trusted recommendation outbox access required.");
       }
 
-      return selectRecommendationOutboxBatch(
-        tx.db.recommendation_event_outbox.iter(),
-        limit,
-      );
+      const boundedLimit = Math.max(1, Math.min(100, limit));
+      const candidates: (typeof recommendationEventOutbox.rowType.type)[] = [];
+
+      for (const event of tx.db.recommendation_event_outbox.by_created_ms.filter(
+        new Range<bigint>(),
+      )) {
+        candidates.push(event);
+        if (candidates.length >= boundedLimit * 2) {
+          break;
+        }
+      }
+
+      return selectRecommendationOutboxBatch(candidates, limit);
     });
   },
 );
@@ -55,8 +64,10 @@ export const acknowledge_recommendation_event_outbox = spacetimedb.reducer(
 
     const acknowledged = new Set(event_ids.slice(0, 100));
 
-    for (const event of [...ctx.db.recommendation_event_outbox.iter()]) {
-      if (acknowledged.has(event.event_id)) {
+    for (const eventId of acknowledged) {
+      for (const event of [
+        ...ctx.db.recommendation_event_outbox.by_event_id.filter(eventId),
+      ]) {
         ctx.db.recommendation_event_outbox.delete(event);
       }
     }
@@ -282,10 +293,8 @@ export const read_my_guest_media_preferences = spacetimedb.procedure(
         throw new SenderError("Room-scoped preference access required.");
       }
 
-      return [...tx.db.guest_media_preference.iter()].filter(
-        (preference) =>
-          preference.room_id === room_id &&
-          preference.actor_member_id === actor_member_id,
+      return [...tx.db.guest_media_preference.by_room_id.filter(room_id)].filter(
+        (preference) => preference.actor_member_id === actor_member_id,
       );
     }),
 );
@@ -307,10 +316,8 @@ export const read_verified_room_media_preferences = spacetimedb.procedure(
         throw new SenderError("Active room preference access required.");
       }
 
-      return [...tx.db.guest_media_preference.iter()].filter(
-        (preference) =>
-          preference.room_id === room_id &&
-          preference.actor_member_id === actor_member_id,
+      return [...tx.db.guest_media_preference.by_room_id.filter(room_id)].filter(
+        (preference) => preference.actor_member_id === actor_member_id,
       );
     }),
 );
@@ -335,11 +342,9 @@ function verifiedPreferenceMedia(
   }
 
   if (sourceType === "uploaded") {
-    const queueItem = [...ctx.db.live_queue_item.iter()].find(
-      (item) =>
-        item.room_id === input.roomId &&
-        item.source_url === `mw-uploaded-asset:${mediaId}`,
-    );
+    const queueItem = [
+      ...ctx.db.live_queue_item.by_room_id.filter(input.roomId),
+    ].find((item) => item.source_url === `mw-uploaded-asset:${mediaId}`);
 
     return queueItem
       ? { mediaId, queueItemId: queueItem.queue_item_id, sourceType }

@@ -134,9 +134,9 @@ export function appendRecommendationEvent(
     input.roomId,
     createdMs,
   );
-  const roomEventCount = [...ctx.db.recommendation_event_outbox.iter()].filter(
-    (event) => event.room_id === input.roomId,
-  ).length;
+  const roomEventCount = [
+    ...ctx.db.recommendation_event_outbox.by_room_id.filter(input.roomId),
+  ].length;
 
   if (roomEventCount >= RECOMMENDATION_OUTBOX_ROOM_LIMIT) {
     const overflow = ctx.db.recommendation_event_overflow.room_id.find(
@@ -207,15 +207,15 @@ export function claimRecommendationAction(
     room_id: input.roomId,
   });
 
-  const roomActions = [...ctx.db.recommendation_processed_action.iter()]
-    .filter((action) => action.room_id === input.roomId)
-    .sort((left, right) =>
-      left.created_ms === right.created_ms
-        ? left.action_key.localeCompare(right.action_key)
-        : left.created_ms < right.created_ms
-          ? -1
-          : 1,
-    );
+  const roomActions = [
+    ...ctx.db.recommendation_processed_action.by_room_id.filter(input.roomId),
+  ].sort((left, right) =>
+    left.created_ms === right.created_ms
+      ? left.action_key.localeCompare(right.action_key)
+      : left.created_ms < right.created_ms
+        ? -1
+        : 1,
+  );
 
   roomActions
     .slice(0, Math.max(0, roomActions.length - 5_000))
@@ -439,12 +439,10 @@ function pruneGuestPreferences(
   roomId: string,
   actorMemberId: string,
 ) {
-  const roomPreferences = [...ctx.db.guest_media_preference.iter()]
-    .filter(
-      (preference) =>
-        preference.room_id === roomId &&
-        preference.actor_member_id === actorMemberId,
-    )
+  const roomPreferences = [
+    ...ctx.db.guest_media_preference.by_room_id.filter(roomId),
+  ]
+    .filter((preference) => preference.actor_member_id === actorMemberId)
     .sort((left, right) =>
       left.updated_ms === right.updated_ms
         ? left.preference_key.localeCompare(right.preference_key)

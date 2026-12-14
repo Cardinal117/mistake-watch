@@ -1,4 +1,14 @@
 export const MAX_AUTOMATIC_ROOM_CONNECTION_ATTEMPTS = 3;
+export const RECONNECT_BASE_DELAY_MS = 1_000;
+export const RECONNECT_MAX_DELAY_MS = 30_000;
+
+export function getRoomReconnectDelayMs(attempt: number) {
+  const safeAttempt = Math.max(1, Math.floor(attempt));
+  return Math.min(
+    RECONNECT_BASE_DELAY_MS * 2 ** (safeAttempt - 1),
+    RECONNECT_MAX_DELAY_MS,
+  );
+}
 
 export type RoomConnectionReadiness =
   | { status: "connecting" }

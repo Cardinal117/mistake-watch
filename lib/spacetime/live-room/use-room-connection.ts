@@ -23,6 +23,7 @@ import {
 import {
   beginRoomConnectionAttempt,
   getFailedRoomConnectionReadiness,
+  getRoomReconnectDelayMs,
   type RoomConnectionReadiness,
 } from "./connection-readiness";
 import {
@@ -31,9 +32,6 @@ import {
   readLiveSnapshot,
   shouldPreserveCurrentSnapshotDuringReconnect,
 } from "./snapshot";
-
-const RECONNECT_BASE_DELAY_MS = 1_000;
-const RECONNECT_MAX_DELAY_MS = 30_000;
 
 export function useRoomConnection(room: RoomSnapshot) {
   const [connectionStatus, setConnectionStatus] =
@@ -296,13 +294,13 @@ export function useRoomConnection(room: RoomSnapshot) {
 
       if (nextReadiness.status === "error") {
         setConnectionStatus("error");
+      }
+
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
         return;
       }
 
-      const delayMs = Math.min(
-        RECONNECT_BASE_DELAY_MS * 2 ** (attempt - 1),
-        RECONNECT_MAX_DELAY_MS,
-      );
+      const delayMs = getRoomReconnectDelayMs(attempt);
 
       reconnectTimerRef.current = window.setTimeout(() => {
         reconnectTimerRef.current = null;
@@ -310,6 +308,21 @@ export function useRoomConnection(room: RoomSnapshot) {
         setConnectionRunId((current) => current + 1);
       }, delayMs);
     };
+
+    const resumeIfDisconnected = () => {
+      if (disposed || document.visibilityState === "hidden") return;
+      if (!recoveringConnectionRef.current) return;
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      reconnectAttemptRef.current = 0;
+      setConnectionStatus("connecting");
+      setConnectionReadiness({ status: "connecting" });
+      setConnectionRunId((current) => current + 1);
+    };
+    window.addEventListener("online", resumeIfDisconnected);
+    document.addEventListener("visibilitychange", resumeIfDisconnected);
 
     const connection = beginRoomConnectionAttempt({
       connect: ({ onConnect, onConnectError, onDisconnect }) =>
@@ -449,6 +462,8 @@ export function useRoomConnection(room: RoomSnapshot) {
 
     return () => {
       disposed = true;
+      window.removeEventListener("online", resumeIfDisconnected);
+      document.removeEventListener("visibilitychange", resumeIfDisconnected);
 
       if (reconnectTimerRef.current !== null) {
         window.clearTimeout(reconnectTimerRef.current);

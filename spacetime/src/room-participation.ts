@@ -1,4 +1,4 @@
-import { t } from "spacetimedb/server";
+import { Range, t } from "spacetimedb/server";
 import { normalizeAvatarKey } from "./normalization";
 import { isTrustedRecommendationAuthority } from "./recommendation-authority";
 import {
@@ -96,12 +96,27 @@ export const issue_room_admission_grant = spacetimedb.reducer(
       return;
     }
 
+    let prunedExpired = 0;
+
+    for (const grant of [
+      ...ctx.db.room_admission_grant.by_expires_ms.filter(
+        new Range<bigint>(null, { tag: "excluded", value: now }),
+      ),
+    ]) {
+      ctx.db.room_admission_grant.delete(grant);
+      if (++prunedExpired >= 100) {
+        break;
+      }
+    }
+
     let activeMemberGrants = 0;
 
-    for (const grant of [...ctx.db.room_admission_grant.iter()]) {
+    for (const grant of [
+      ...ctx.db.room_admission_grant.by_room_id.filter(room_id),
+    ]) {
       if (grant.expires_ms < now) {
         ctx.db.room_admission_grant.delete(grant);
-      } else if (grant.room_id === room_id && grant.member_id === member_id) {
+      } else if (grant.member_id === member_id) {
         activeMemberGrants += 1;
       }
     }
@@ -300,7 +315,7 @@ export const on_disconnect = spacetimedb.clientDisconnected((ctx) => {
   }
 
   for (const participantSession of [
-    ...ctx.db.room_participant_session.iter(),
+    ...ctx.db.room_participant_session.by_identity.filter(ctx.sender),
   ]) {
     if (participantSession.connection_id?.isEqual(ctx.connectionId)) {
       const presence = ctx.db.room_participant_presence.admission_id.find(

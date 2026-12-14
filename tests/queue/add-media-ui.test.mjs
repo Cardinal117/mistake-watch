@@ -56,12 +56,11 @@ const liveRoomSource = await readFile(
   "utf8",
 );
 
-test("visible queue permission is not split into a hidden manage chip", () => {
+test("visible queue permission does not silently escalate manageQueue authority", () => {
   assert.doesNotMatch(membersPanelSource, /label:\s*"Manage"/);
   assert.doesNotMatch(permissionTogglesSource, /label:\s*"Manage"/);
-  assert.match(liveRoomSource, /const queueAuthority = nextPermissions\.queue/);
-  assert.match(liveRoomSource, /canAddQueue:\s*queueAuthority/);
-  assert.match(liveRoomSource, /canManageQueue:\s*queueAuthority/);
+  assert.match(liveRoomSource, /canAddQueue:\s*nextPermissions\.queue/);
+  assert.match(liveRoomSource, /canManageQueue:\s*nextPermissions\.manageQueue/);
 });
 
 test("listen and queue Add Media controllers reuse shared contracts and behavior", () => {

@@ -258,6 +258,10 @@ function getAuthorizedQueueManager(
   return { actor, session };
 }
 
+const MAX_ROOM_QUEUE_ITEMS = 250;
+const CHAT_RATE_WINDOW_MS = BigInt(10_000);
+const CHAT_RATE_MAX_MESSAGES = 8;
+
 function chatMessageId(roomId: string, clientMessageId: string) {
   return `${roomId}:${clientMessageId}`;
 }
@@ -267,9 +271,9 @@ function pruneRoomChatMessages(
   roomId: string,
 ) {
   const maxMessages = 100;
-  const messages = [...ctx.db.room_chat_message.iter()]
-    .filter((message) => message.room_id === roomId)
-    .sort((a, b) => Number(b.created_ms - a.created_ms));
+  const messages = [...ctx.db.room_chat_message.by_room_id.filter(roomId)].sort(
+    (a, b) => Number(b.created_ms - a.created_ms),
+  );
 
   messages.slice(maxMessages).forEach((message) => {
     ctx.db.room_chat_message.delete(message);
@@ -288,8 +292,8 @@ function roomQueueItems(
   roomId: string,
 ) {
   return sortQueueItems(
-    [...ctx.db.live_queue_item.iter()].filter(
-      (item) => item.room_id === roomId && item.status !== "removed",
+    [...ctx.db.live_queue_item.by_room_id.filter(roomId)].filter(
+      (item) => item.status !== "removed",
     ),
   );
 }
@@ -319,9 +323,8 @@ function findKnownProblemQueueItem(
   const normalizedSourceType = normalizeSourceType(sourceType);
   const normalizedSourceUrl = normalizeSourceUrl(sourceUrl);
 
-  return [...ctx.db.live_queue_item.iter()].find(
+  return [...ctx.db.live_queue_item.by_room_id.filter(roomId)].find(
     (item) =>
-      item.room_id === roomId &&
       item.is_unavailable &&
       isPermanentMediaFailureCode(item.failure_code) &&
       normalizeSourceType(item.source_type) === normalizedSourceType &&
@@ -348,9 +351,7 @@ function nextPlayedSequence(
   ctx: Parameters<Parameters<typeof spacetimedb.reducer>[1]>[0],
   roomId: string,
 ) {
-  const items = [...ctx.db.live_queue_item.iter()].filter(
-    (item) => item.room_id === roomId,
-  );
+  const items = [...ctx.db.live_queue_item.by_room_id.filter(roomId)];
   return calculateNextPlayedSequence(items);
 }
 
@@ -779,18 +780,14 @@ export const seed_room_session = spacetimedb.reducer(
 
     if (existing) {
       const nextName = normalizeRoomName(room_name);
-
-      if (
-        existing.room_name === "Untitled room" &&
-        nextName !== "Untitled room"
-      ) {
-        ctx.db.room_session.delete(existing);
-        ctx.db.room_session.insert({
-          ...existing,
-          room_name: nextName,
-        });
+      if (existing.room_name === "Untitled room" && nextName !== "Untitled room") {
+        const seedGrant = getValidRoomSeedGrant(ctx, room_id, host_member_id, seed_token);
+        if (seedGrant) {
+          ctx.db.room_seed_grant.delete(seedGrant);
+          ctx.db.room_session.delete(existing);
+          ctx.db.room_session.insert({ ...existing, room_name: nextName });
+        }
       }
-
       return;
     }
 
@@ -1179,6 +1176,16 @@ export const add_queue_item = spacetimedb.reducer(
       return;
     }
 
+    if (activeQueueItems(ctx, room_id).length >= MAX_ROOM_QUEUE_ITEMS) {
+      recordRoomError(ctx, {
+        code: "queue_limit_reached",
+        message: `Queue is full (${MAX_ROOM_QUEUE_ITEMS} items maximum).`,
+        roomId: room_id,
+        severity: "warning",
+      });
+      return;
+    }
+
     if (
       !allow_duplicate &&
       findDuplicateActiveQueueItem(ctx, room_id, source_type, trimmedUrl)
@@ -1302,14 +1309,27 @@ export const send_room_chat_message = spacetimedb.reducer(
 
     const messageId = chatMessageId(room_id, safeClientMessageId);
 
-    if (ctx.db.room_chat_message.message_id.find(messageId)) {
+    if (ctx.db.room_chat_message.message_id.find(messageId)) return;
+
+    const sentMs = nowMs();
+    const recentByMember = [...ctx.db.room_chat_message.by_room_id.filter(room_id)].filter(
+      (message) => message.member_id === actor_member_id && sentMs - message.created_ms < CHAT_RATE_WINDOW_MS,
+    ).length;
+
+    if (recentByMember >= CHAT_RATE_MAX_MESSAGES) {
+      recordRoomError(ctx, {
+        code: "chat_rate_limited",
+        message: "You are sending messages too quickly. Please wait a moment.",
+        roomId: room_id,
+        severity: "info",
+      });
       return;
     }
 
     ctx.db.room_chat_message.insert({
       avatar_key: actor.avatar_key,
       client_message_id: safeClientMessageId,
-      created_ms: nowMs(),
+      created_ms: sentMs,
       display_name: actor.display_name || "Guest",
       is_host: actor.role === "host",
       member_id: actor_member_id,
@@ -1728,9 +1748,8 @@ export const report_media_failure = spacetimedb.reducer(
       activeSourceUrl,
       activeQueueItemId,
     );
-    const duplicateEvent = [...ctx.db.room_error.iter()].find(
+    const duplicateEvent = [...ctx.db.room_error.by_room_id.filter(room_id)].find(
       (error) =>
-        error.room_id === room_id &&
         error.code === `media_${failure.code}` &&
         error.provider_id === providerId &&
         Number(failureCreatedMs - error.created_ms) < 5_000,
@@ -1740,11 +1759,10 @@ export const report_media_failure = spacetimedb.reducer(
       return;
     }
 
-    for (const item of [...ctx.db.live_queue_item.iter()]) {
+    for (const item of [...ctx.db.live_queue_item.by_room_id.filter(room_id)]) {
       const matchesCurrent = item.queue_item_id === activeQueueItemId;
       const matchesPermanentSource =
         failure.permanent &&
-        item.room_id === room_id &&
         normalizeSourceType(item.source_type) === sourceType &&
         normalizeSourceUrl(item.source_url) === activeSourceUrl;
 
@@ -1865,11 +1883,21 @@ export const play_queue_item = spacetimedb.reducer(
       return;
     }
 
+    const playbackSourceUrl = resolveQueuePlaybackSource(queueItem.source_url, undefined);
+    if (!playbackSourceUrl) {
+      recordRoomError(ctx, {
+        code: "uploaded_media_session_required",
+        message: "Uploaded media must start through a signed room playback session.",
+        roomId: room_id,
+      });
+      return;
+    }
+
     commitQueueAdvance(
       ctx,
       authority.session,
       queueItem,
-      queueItem.source_url,
+      playbackSourceUrl,
       "paused",
       {
         actorMemberId: actor_member_id,
@@ -2056,7 +2084,7 @@ export const set_member_permissions = spacetimedb.reducer(
       canAddQueue: targetIsHost || can_add_queue,
       canControlBrowser: targetIsHost || can_control_browser,
       canControlPlayback: targetIsHost || can_control_playback,
-      canManageQueue: targetIsHost || can_add_queue || can_manage_queue,
+      canManageQueue: targetIsHost || can_manage_queue,
       memberId: target_member_id,
       roomId: room_id,
       updatedByMemberId: actor_member_id,
@@ -2137,8 +2165,10 @@ export const revoke_room_membership = spacetimedb.reducer(
         room_id,
         member_id,
       });
-    for (const grant of [...ctx.db.room_admission_grant.iter()])
-      if (grant.room_id === room_id && grant.member_id === member_id)
+    for (const grant of [
+      ...ctx.db.room_admission_grant.by_room_id.filter(room_id),
+    ])
+      if (grant.member_id === member_id)
         ctx.db.room_admission_grant.delete(grant);
     if (target) deleteParticipantAndPermissions(ctx, target);
     const prior = ctx.db.room_kick.kick_key.find(kickKey(room_id, member_id));

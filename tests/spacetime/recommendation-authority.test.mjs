@@ -71,7 +71,7 @@ test("trusted procedure checks identity before reading the outbox", () => {
   );
   assert.ok(
     procedure.indexOf("trusted_seed_issuer") <
-      procedure.indexOf("recommendation_event_outbox.iter"),
+      procedure.indexOf("recommendation_event_outbox.by_created_ms.filter"),
   );
 });
 
@@ -83,7 +83,7 @@ test("acknowledgement is trusted, bounded, and retry-safe", () => {
   );
   assert.match(reducer, /!isTrustedRecommendationAuthority\(ctx\)/);
   assert.match(reducer, /event_ids\.slice\(0, 100\)/);
-  assert.match(reducer, /acknowledged\.has\(event\.event_id\)/);
+  assert.match(reducer, /by_event_id\.filter\(eventId\)/);
 });
 
 test("guest preferences verify identity, revision, and action id", () => {

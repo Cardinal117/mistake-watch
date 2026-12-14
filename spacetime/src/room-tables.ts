@@ -56,6 +56,7 @@ export const roomParticipantSession = table(
   {
     indexes: [
       { accessor: "by_room_id", algorithm: "btree", columns: ["room_id"] },
+      { accessor: "by_identity", algorithm: "btree", columns: ["identity"] },
       {
         accessor: "by_room_member",
         algorithm: "btree",
@@ -121,6 +122,7 @@ export const roomPermission = table(
 export const liveQueueItem = table(
   {
     indexes: [
+      { accessor: "by_room_id", algorithm: "btree", columns: ["room_id"] },
       {
         accessor: "by_room_position",
         algorithm: "btree",
@@ -204,6 +206,7 @@ export const roomKick = table(
 export const roomChatMessage = table(
   {
     indexes: [
+      { accessor: "by_room_id", algorithm: "btree", columns: ["room_id"] },
       {
         accessor: "by_room_created",
         algorithm: "btree",
@@ -227,7 +230,12 @@ export const roomChatMessage = table(
 );
 
 export const roomSeedGrant = table(
-  { name: "room_seed_grant" },
+  {
+    indexes: [
+      { accessor: "by_room_id", algorithm: "btree", columns: ["room_id"] },
+    ],
+    name: "room_seed_grant",
+  },
   {
     created_by_identity: t.identity(),
     created_ms: t.i64(),
@@ -240,7 +248,13 @@ export const roomSeedGrant = table(
 );
 
 export const roomAdmissionGrant = table(
-  { name: "room_admission_grant" },
+  {
+    indexes: [
+      { accessor: "by_room_id", algorithm: "btree", columns: ["room_id"] },
+      { accessor: "by_expires_ms", algorithm: "btree", columns: ["expires_ms"] },
+    ],
+    name: "room_admission_grant",
+  },
   {
     admission_id: t.string(),
     admission_token: t.string().primaryKey(),
@@ -266,7 +280,12 @@ export const trustedSeedIssuer = table(
 
 // Retired Shared membership IDs never regain live authority from a stale grant.
 export const roomMemberRevocation = table(
-  { name: "room_member_revocation" },
+  {
+    indexes: [
+      { accessor: "by_room_id", algorithm: "btree", columns: ["room_id"] },
+    ],
+    name: "room_member_revocation",
+  },
   {
     revocation_key: t.string().primaryKey(),
     room_id: t.string(),

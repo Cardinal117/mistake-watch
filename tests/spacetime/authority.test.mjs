@@ -172,7 +172,7 @@ test("queue management reducers use queue-management authority", () => {
   }
 });
 
-test("member queue permission grants add and manage authority together", () => {
+test("member queue permission keeps add and manage authority separate", () => {
   const permissionTable = sectionBetween(
     roomTablesSource,
     "export const roomPermission = table(",
@@ -188,7 +188,11 @@ test("member queue permission grants add and manage authority together", () => {
   assert.match(reducer, /can_manage_queue:\s*t\.bool\(\)/);
   assert.match(
     reducer,
-    /canManageQueue:\s*targetIsHost\s*\|\|\s*can_add_queue\s*\|\|\s*can_manage_queue/,
+    /canManageQueue:\s*targetIsHost\s*\|\|\s*can_manage_queue/,
+  );
+  assert.doesNotMatch(
+    reducer,
+    /canManageQueue:.*can_add_queue/,
   );
 });
 
