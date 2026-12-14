@@ -17,6 +17,7 @@ spacetime.local.json
 spacetime/dist
 
 .vercel
+.worktrees
 supabase/.temp
 
 # Local visual QA archives.

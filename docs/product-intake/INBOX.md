@@ -68,6 +68,42 @@ Hosted preflight update (2026-09-09): deployed Spacetime schema confirms both co
 
 Attachment: `C:/Users/Admin/AppData/Local/Temp/codex-clipboard-3626a9ed-c890-48d4-88bd-956a8980f51e.png` (temporary local reference; figures preserved above).
 
+With the way the mistake watch works now, I need to think of a redesign perhaps. We currently have rooms, of 2 types listen and watch and to use the website you need to make a room. 
+
+This works well as that means you can invite other easily to join you and listen or watch together. 
+
+But if you just want to boot up the site or mobile PWA youd ned to go and choose or make a room again, so perhaps making a way where you can just play a playlist and proceed with listening is an option but not certain how well that will be considereing the app/website as making it simply keep it in a room and building upon that like automated adding next to play when the queue is empty is probably a better way to handle this using the custom recommendation engine that is in the works. 
+
+One Idea I think should be makde is this, Google account users have access to a global Room that remains globally accessable with full room permissions to people assigned to it(in this case only friends of said google account users only, and global only rooms make suggestions based on said google account users listen reccomendations) This makes it seemless and easy to just load the site go to global and listen/watch together. 
+
+Removed the need to keep making rooms for certain cases, I really like that you can have multiple rooms as you can make it act as living playlists basically you fill one with fantasy, one with classical, one with war orchestra or phonk etc. And these rooms remain room specific suggestions, should make it can see based on the room direction and see your desired or liked songs in said genre it will then be able to base it off of that and suggest next until the playlist is large enough to support automated up next siongs when the queue ends. 
+
+So since global rooms are based on google account users' reccomedations and liked songs we should also have one personal one that when you load will continuously play your songs you enjoy based on your preferences and reccomendations(this keeps it room specific when you want and when you just want to play the music you enjoy)
+
+
+I see yes this is the direction I think should be made reality
+
+---
+
+The new memebrs card is very cool I like it, The dynamic expansion the more people join and use is pretty sweet. However now that it is next to teh account icon it has made me realise that having two of these are a bit over the top when I can merge them into the same way using this approach
+
+When you click on it you open a window that scales with vh or window hieght and such of course. And this window is using as much space as the screen allows whilst still having that neat blurred background, the idea is this have it be a split view, the left for the member in the room permisions and all their settings. And the right is for quick settings with an easy to see button to go and view all settings that would either open the setting page on mobile or open a larger window with all the settings on there for desktop view
+
+---
+
+Now that we have new room types it only makes sense to make these feel unique to the user, so we could have the option for personilisation where the user can choose between these themes in their own personal room
+
+Dynamic Room so default dynamic to each media thumbnail
+
+3 sets of themes that they can choose the brightness and other related settings for under dropdowns of each. 
+Red and black, Neon Blue and Black, Cyberpunk Yellow and Black
+
+And a custom where they can choose their own color sets
+
+I want to know if we should have 3 colors instead of only 2, As we have the accent the background colors and what else can we make the third?
+
+We should by personalization of avatar allow them to add a link of an image(with checks) to be their avatar
+
 <!-- QUICK-CAPTURE:END -->
 
 Triaged work is listed in [[INDEX]]. Completed and declined work remains in
