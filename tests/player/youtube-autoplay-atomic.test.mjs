@@ -98,7 +98,7 @@ test("manual uploaded playback atomically promotes the selected queue item", () 
   );
   assert.match(
     uploadedSessionClientSource,
-    /createUploadedSessionReference\(payload\.session\.id\)/,
+    /const session = await createUploadedPlaybackSession\(input\);\s*return createUploadedSessionReference\(session\.id\)/,
   );
   assert.match(uploadedReducer, /getAuthorizedPlaybackActor/);
   assert.match(uploadedReducer, /resolveQueuePlaybackSource/);

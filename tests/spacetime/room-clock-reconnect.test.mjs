@@ -243,6 +243,7 @@ function client({
           removeEventListener() {},
         },
         console,
+        queueMicrotask,
         Date: class extends Date {
           static now() {
             return now;
@@ -268,8 +269,7 @@ function client({
   async function connect() {
     render();
     callbacks.onConnect(connected, {}, "fixture");
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
     return render();
   }
   return {
@@ -333,7 +333,7 @@ test("unrelated session updates do not reset elapsed playback", async () => {
   const guest = client({ serverNow: 100_000 });
   await guest.connect();
   guest.advance(60_000);
-  guest.update(session({ queueAutoplayEnabled: false }));
+  await guest.update(session({ queueAutoplayEnabled: false }));
   assert.equal(guest.position(), 160);
 });
 
@@ -343,7 +343,7 @@ test("paused snapshots stay paused and fresh playback updates use the existing c
   assert.equal(guest.position(), 100);
   guest.advance(10_000);
   assert.equal(guest.position(), 100);
-  guest.update(session({ serverUpdatedMs: 710_000n }));
+  await guest.update(session({ serverUpdatedMs: 710_000n }));
   guest.advance(5_000);
   assert.equal(guest.position(), 105);
 });
@@ -352,11 +352,11 @@ test("a new client waits for a valid fresh clock sample before exposing playback
   const guest = client({ skew: 120_000, deferSample: true });
   await guest.connect();
   assert.equal(guest.source(), null);
-  guest.sample({ event: { tag: "Transaction" } });
+  await guest.sample({ event: { tag: "Transaction" } });
   assert.equal(guest.source(), null);
-  guest.sample({ event: { tag: "Reducer", value: { timestamp: {} } } });
+  await guest.sample({ event: { tag: "Reducer", value: { timestamp: {} } } });
   assert.equal(guest.source(), null);
-  guest.sample();
+  await guest.sample();
   assert.equal(guest.source(), "uploaded:fixture");
   assert.equal(guest.position(), 700);
 });
@@ -365,14 +365,14 @@ test("historical subscription and malformed samples cannot replace a valid clock
   const guest = client({ serverNow: 100_000, skew: -60_000 });
   await guest.connect();
   guest.advance(50_000);
-  guest.update(session(), { event: { tag: "SubscribeApplied" } });
-  guest.sample({
+  await guest.update(session(), { event: { tag: "SubscribeApplied" } });
+  await guest.sample({
     event: {
       tag: "Reducer",
       value: { timestamp: { microsSinceUnixEpoch: 10n ** 30n } },
     },
   });
-  guest.sample({ event: { tag: "Reducer", value: { timestamp: null } } });
+  await guest.sample({ event: { tag: "Reducer", value: { timestamp: null } } });
   assert.equal(guest.position(), 150);
 });
 

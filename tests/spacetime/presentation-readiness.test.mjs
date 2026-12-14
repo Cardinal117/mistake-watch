@@ -94,7 +94,8 @@ function presentationClient() {
       };
       for (const kind of Object.keys(listeners)) {
         value[`on${kind}`] = (callback) => listeners[kind].add(callback);
-        value[`removeOn${kind}`] = (callback) => listeners[kind].delete(callback);
+        value[`removeOn${kind}`] = (callback) =>
+          listeners[kind].delete(callback);
       }
       value.emit = (kind, context) => {
         for (const callback of listeners[kind]) callback(context, {}, {});
@@ -208,7 +209,10 @@ function presentationClient() {
       if (specifier === "../generated") return { DbConnection };
       if (specifier === "../config") {
         return {
-          getSpacetimeConfig: () => ({ uri: "fixture", databaseName: "fixture" }),
+          getSpacetimeConfig: () => ({
+            uri: "fixture",
+            databaseName: "fixture",
+          }),
         };
       }
       if (specifier === "../adapter") return { getRoomSubscriptions: () => [] };
@@ -224,7 +228,10 @@ function presentationClient() {
           },
         };
       }
-      assert.ok(specifier.startsWith("."), `unexpected dependency: ${specifier}`);
+      assert.ok(
+        specifier.startsWith("."),
+        `unexpected dependency: ${specifier}`,
+      );
       return load(path.resolve(path.dirname(file), `${specifier}.ts`));
     };
     vm.runInNewContext(
@@ -241,6 +248,7 @@ function presentationClient() {
           removeEventListener() {},
         },
         console,
+        queueMicrotask,
         Date: class extends Date {
           static now() {
             return now;
@@ -265,8 +273,7 @@ function presentationClient() {
   async function connect() {
     render();
     connectionCallbacks.onConnect(connected, {}, "fixture");
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
     return render();
   }
 
@@ -276,7 +283,7 @@ function presentationClient() {
     },
     connect,
     currentAdmissionId: () => joinedAdmissionId,
-    markCurrentAdmissionOnline(context) {
+    async markCurrentAdmissionOnline(context) {
       rows.room_participant_presence = [
         {
           admissionId: joinedAdmissionId,
@@ -287,6 +294,7 @@ function presentationClient() {
         },
       ];
       table("room_participant_presence").emit("Insert", context);
+      await Promise.resolve();
       return render();
     },
     readiness: () => render().presentationReadiness,
@@ -299,8 +307,9 @@ function presentationClient() {
       return connect();
     },
     reducerContext,
-    sample() {
+    async sample() {
       table("room_participant_presence").emit("Update", reducerContext());
+      await Promise.resolve();
       return render();
     },
   };
@@ -316,7 +325,7 @@ test("a delayed join over five seconds still readies from its reducer clock", as
 
   client.advance(5_001);
   const admissionId = client.currentAdmissionId();
-  const result = client.markCurrentAdmissionOnline(
+  const result = await client.markCurrentAdmissionOnline(
     client.reducerContext(admissionId),
   );
 
@@ -326,22 +335,25 @@ test("a delayed join over five seconds still readies from its reducer clock", as
 test("reconnect requires the current admission and a current reducer clock", async () => {
   const client = presentationClient();
   await client.connect();
-  client.markCurrentAdmissionOnline(
+  await client.markCurrentAdmissionOnline(
     client.reducerContext(client.currentAdmissionId()),
   );
   assert.equal(client.readiness().ready, true);
 
   const afterSubscription = await client.reconnect();
-  assert.equal(afterSubscription.presentationReadiness.roomId, "readiness-room");
+  assert.equal(
+    afterSubscription.presentationReadiness.roomId,
+    "readiness-room",
+  );
   assert.equal(afterSubscription.presentationReadiness.epoch, 2);
   assert.equal(afterSubscription.presentationReadiness.ready, false);
   assert.equal(afterSubscription.presentationReadiness.mode, "watch");
 
-  const afterAdmission = client.markCurrentAdmissionOnline({
+  const afterAdmission = await client.markCurrentAdmissionOnline({
     event: { tag: "Transaction" },
   });
   assert.equal(afterAdmission.presentationReadiness.ready, false);
 
-  const afterFreshSample = client.sample();
+  const afterFreshSample = await client.sample();
   assert.equal(afterFreshSample.presentationReadiness.ready, true);
 });

@@ -122,6 +122,7 @@ export type LiveReducers = {
   }): Promise<void>;
   leaveRoom(params: { memberId: string; roomId: string }): Promise<void>;
   loadMediaSource(params: {
+    initialStatus: "paused" | "playing";
     actorMemberId: string;
     roomId: string;
     sourceTitle: string;
@@ -144,6 +145,7 @@ export type LiveReducers = {
     roomId: string;
   }): Promise<void>;
   playQueueItem(params: {
+    initialStatus: "paused" | "playing";
     actorMemberId: string;
     clientActionId: string;
     queueItemId: string;
@@ -311,6 +313,7 @@ export type LiveRoomState = {
   grantControl(memberId: string): void;
   kickMember(memberId: string): void;
   loadMediaSource(input: {
+    initialStatus?: "paused" | "playing";
     sourceTitle: string;
     sourceType: "direct" | "hls" | "youtube";
     sourceUrl: string;

@@ -37,7 +37,11 @@ export class StableClockOffset {
   private buckets = new Map<number, number>();
   private lastAt = 0;
 
-  sample(offset: number, now: number) {
+  sample(offset: number, now: number, matchedJoin = false) {
+    if (matchedJoin) {
+      this.buckets.clear();
+      this.offset = null;
+    }
     if (this.offset === null) {
       this.offset = offset;
       this.lastAt = now;

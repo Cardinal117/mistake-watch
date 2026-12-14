@@ -16,4 +16,5 @@ export default {
   sourceTitle: __t.string(),
   sourceType: __t.string(),
   sourceUrl: __t.string(),
+  initialStatus: __t.string(),
 };

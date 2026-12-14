@@ -110,6 +110,7 @@ const authorizationCache = new Map<string, CachedAuthorization>();
 
 export function clearAuthorizationCacheForTests() {
   authorizationCache.clear();
+  authorizing.clear();
 }
 
 const uploadedMediaGateway = {
@@ -350,13 +351,14 @@ function matchesIfRangeEtag(ifRange: string, httpEtag?: string) {
   return ifRange === httpEtag;
 }
 
-async function authorizeRequest(input: {
+type AuthorizationInput = {
   credential: string;
   dependencies: GatewayDependencies;
   env: UploadedMediaGatewayEnv;
   metric: GatewayRequestMetric;
   sessionId: string;
-}): Promise<
+};
+type Authorization =
   | {
       allowed: true;
       contentType: string | null;
@@ -365,10 +367,12 @@ async function authorizeRequest(input: {
   | {
       allowed: false;
       status: 403 | 503;
-    }
-> {
-  let response: Response;
-  const now = input.dependencies.now ?? (() => performance.now());
+    };
+const authorizing = new Map<string, Promise<Authorization>>();
+
+async function authorizeRequest(
+  input: AuthorizationInput,
+): Promise<Authorization> {
   const cacheTtlMs = readAuthorizationCacheTtlMs(
     input.env.AUTHORIZATION_CACHE_TTL_SECONDS,
   );
@@ -397,6 +401,35 @@ async function authorizeRequest(input: {
     }
   }
 
+  if (!cacheKey) return authorizeAtOrigin(input, cacheKey, cacheTtlMs);
+  const pending = authorizing.get(cacheKey);
+  if (pending) {
+    const start = Date.now();
+    const decision = await pending;
+    input.metric.authorizationMs = Date.now() - start;
+    input.metric.authorizationOutcome = decision.allowed
+      ? "allowed_cached"
+      : decision.status === 403
+        ? "denied"
+        : "upstream_status";
+    return decision;
+  }
+  const request = authorizeAtOrigin(input, cacheKey, cacheTtlMs);
+  authorizing.set(cacheKey, request);
+  try {
+    return await request;
+  } finally {
+    authorizing.delete(cacheKey);
+  }
+}
+
+async function authorizeAtOrigin(
+  input: AuthorizationInput,
+  cacheKey: string | null,
+  cacheTtlMs: number,
+): Promise<Authorization> {
+  let response: Response;
+  const now = input.dependencies.now ?? (() => performance.now());
   const startedAt = now();
   const signal = AbortSignal.timeout(authorizationTimeoutMs);
   const record = (outcome: GatewayRequestMetric["authorizationOutcome"]) => {
@@ -553,7 +586,10 @@ function readCredentialRemainingMs(credential: string) {
       .replaceAll("_", "/");
     const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
     const parsed = JSON.parse(atob(padded)) as { expiresAt?: unknown };
-    if (typeof parsed.expiresAt === "number" && Number.isFinite(parsed.expiresAt)) {
+    if (
+      typeof parsed.expiresAt === "number" &&
+      Number.isFinite(parsed.expiresAt)
+    ) {
       return Math.max(0, parsed.expiresAt - Date.now());
     }
   } catch {

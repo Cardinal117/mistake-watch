@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useNativeControls } from "./use-native-controls";
 import type Hls from "hls.js";
 import { useLocalListener } from "@/lib/recommendations/use-local-listener";
 import { boundDirectPlaybackState } from "@/lib/player/direct-media-sync";
@@ -11,11 +12,7 @@ import {
   type PlaybackMode,
   type PlaybackStatus,
 } from "@/lib/player";
-import {
-  PLAYER_VOLUME_EVENT,
-  readStoredPlayerVolume,
-  type PlayerVolumeEvent,
-} from "@/lib/player/local-controls";
+import { readStoredPlayerVolume } from "@/lib/player/local-controls";
 import {
   parseUploadedAssetReference,
   parseUploadedSessionReference,
@@ -105,8 +102,6 @@ function DirectMediaPlayerCore({
   const mediaSourceUrlRef = useRef<string | null>(null);
   const silentRenewalAttemptedRef = useRef(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
-  const [fullscreenControlsActive, setFullscreenControlsActive] =
-    useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [reloadAttempt, setReloadAttempt] = useState(0);
   const source = canonicalState?.source;
@@ -310,6 +305,7 @@ function DirectMediaPlayerCore({
 
       silentRenewalAttemptedRef.current = false;
       void resolveUploadedPlaybackSession({
+        initial: reloadAttempt === 0,
         roomId,
         sessionId: uploadedSessionId,
       })
@@ -369,55 +365,15 @@ function DirectMediaPlayerCore({
     return cleanup;
   }, [reloadAttempt, roomId, sourceKind, sourceUrl]);
 
-  useEffect(() => {
-    function handleVolume(event: Event) {
-      const media = mediaRef.current;
+  const fullscreenControlsActive = useNativeControls(mediaRef, mode);
 
-      if (!media) {
+  const syncRef = useRef<() => void>(() => {});
+  useLayoutEffect(() => {
+    syncRef.current = () => {
+      const media = mediaRef.current;
+      const canonicalState = canonicalStateRef.current;
+      if (!media || !canonicalState?.source || !mediaSourceUrlRef.current)
         return;
-      }
-
-      const volume = (event as PlayerVolumeEvent).detail.volume;
-      media.volume = volume;
-      media.muted = volume <= 0;
-    }
-
-    window.addEventListener(PLAYER_VOLUME_EVENT, handleVolume);
-
-    return () => window.removeEventListener(PLAYER_VOLUME_EVENT, handleVolume);
-  }, []);
-
-  useEffect(() => {
-    function handleFullscreenChange() {
-      const media = mediaRef.current;
-      const fullscreenElement = document.fullscreenElement;
-
-      setFullscreenControlsActive(
-        mode === "watch" &&
-          Boolean(
-            media &&
-            fullscreenElement &&
-            !fullscreenElement.hasAttribute("data-watch-fullscreen") &&
-            (fullscreenElement === media || fullscreenElement.contains(media)),
-          ),
-      );
-    }
-
-    handleFullscreenChange();
-    document.addEventListener("fullscreenchange", handleFullscreenChange);
-
-    return () =>
-      document.removeEventListener("fullscreenchange", handleFullscreenChange);
-  }, [mode]);
-
-  useEffect(() => {
-    const media = mediaRef.current;
-
-    if (!media || !canonicalState || !source) {
-      return;
-    }
-
-    const syncTimer = window.setInterval(() => {
       const now = Date.now();
       const command = JSON.stringify([
         canonicalState.source?.url,
@@ -430,18 +386,24 @@ function DirectMediaPlayerCore({
       const newCommand = lastSyncSeek.current.command !== command;
       // Do not restart an asynchronous seek on each sync tick. A genuinely new
       // command may supersede it; stalled operations get a bounded retry.
-      if (
+      const seekPending =
         !newCommand &&
         (now - lastSyncSeek.current.at < 2500 ||
-          (media.seeking && now - lastSyncSeek.current.at < 8000))
-      )
-        return;
+          (media.seeking && now - lastSyncSeek.current.at < 8000));
+      if (media.readyState < 2 && canonicalState.status !== "paused") return;
       if (
-        media.readyState < 2 &&
-        canonicalState.status === "playing" &&
-        !media.ended
-      )
+        canonicalState.status === "buffering" &&
+        media.paused &&
+        !autoplayBlocked
+      ) {
+        void playMedia(media, setAutoplayBlocked);
         return;
+      }
+      const state = boundDirectPlaybackState(
+        canonicalState,
+        media.duration,
+        now,
+      );
       const correction = chooseSyncCorrection({
         clientNowMs: Date.now(),
         local: {
@@ -453,11 +415,7 @@ function DirectMediaPlayerCore({
           playbackRate: media.playbackRate,
           positionSeconds: media.currentTime,
         },
-        state: boundDirectPlaybackState(
-          canonicalState,
-          media.duration,
-          Date.now(),
-        ),
+        state,
       });
 
       applyingRemoteState.current = true;
@@ -465,13 +423,16 @@ function DirectMediaPlayerCore({
       switch (correction.kind) {
         case "hard-seek":
         case "seek":
-          lastSyncSeek.current = { command, at: now };
-          media.currentTime = correction.targetPositionSeconds;
+          if (!seekPending) {
+            lastSyncSeek.current = { command, at: now };
+            media.currentTime = correction.targetPositionSeconds;
+          }
           if (correction.shouldPlay && media.paused) {
             void playMedia(media, setAutoplayBlocked);
           }
           break;
         case "pause-and-seek":
+          if (seekPending) break;
           lastSyncSeek.current = { command, at: now };
           media.pause();
           media.currentTime = correction.targetPositionSeconds;
@@ -494,17 +455,43 @@ function DirectMediaPlayerCore({
 
       // Seeking to the end can consume the native ended event. Reconcile the
       // actual terminal element as well, using the same authority/queue guards.
-      if (media.ended) {
+      if (media.ended && state.status === "ended") {
         handleEndedRef.current();
       }
 
       window.setTimeout(() => {
         applyingRemoteState.current = false;
       }, 50);
-    }, 750);
+    };
+  });
 
-    return () => window.clearInterval(syncTimer);
-  }, [autoplayBlocked, canonicalState, source]);
+  useEffect(() => {
+    const timer = window.setInterval(() => syncRef.current(), 500);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    syncRef.current();
+  }, [
+    sourceUrl,
+    canonicalState?.status,
+    canonicalState?.positionSeconds,
+    canonicalState?.serverRevisionMs,
+    canonicalState?.playbackOccurrenceId,
+    autoplayBlocked,
+  ]);
+
+  const [decoded, setDecoded] = useState(false);
+  const [atIntro, setAtIntro] = useState(true);
+  function onReady() {
+    setDecoded(true);
+    syncRef.current();
+    setAtIntro((mediaRef.current?.currentTime ?? 0) < 1);
+  }
+  const pausedIntro =
+    canonicalState?.status === "paused" &&
+    canonicalState.positionSeconds < 1 &&
+    atIntro;
 
   function publishMediaState(status: PlaybackStatus) {
     const media = mediaRef.current;
@@ -599,11 +586,13 @@ function DirectMediaPlayerCore({
         className={className}
         poster={poster}
         controls={fullscreenControlsActive}
-        onCanPlay={() => {
-          if (canonicalState?.status === "buffering" && mediaRef.current) {
-            void playMedia(mediaRef.current, setAutoplayBlocked);
-          }
-        }}
+        preload="auto"
+        onLoadedData={onReady}
+        onCanPlay={onReady}
+        onEmptied={() => setDecoded(false)}
+        onTimeUpdate={(event) =>
+          setAtIntro(event.currentTarget.currentTime < 1)
+        }
         onEnded={handleEnded}
         onError={() => {
           const uploadedSessionId = sourceUrl
@@ -671,6 +660,18 @@ function DirectMediaPlayerCore({
       {localError ? (
         <DirectMediaErrorAlert localError={localError} onRetry={handleRetry} />
       ) : null}
+      {Element === "video" &&
+        poster &&
+        !localError &&
+        (!decoded || pausedIntro) && (
+          <div className="pointer-events-none absolute inset-0 bg-black">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className="h-full w-full object-contain" alt="" src={poster} />
+            <span className="absolute bottom-3 left-3 rounded bg-black/70 px-2 py-1 text-xs text-white">
+              {decoded ? "Paused" : "Loading..."}
+            </span>
+          </div>
+        )}
     </>
   );
 }

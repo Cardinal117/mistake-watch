@@ -6,6 +6,28 @@ import {
 } from "./uploaded-playback-reference";
 
 const sessionAssetIds = new Map<string, string>();
+// Only bridge the POST-to-mount gap. Never persist or reuse for renewal.
+const starts = new Map<
+  string,
+  { roomId: string; playbackUrl: string; expiresAt: number; createdAt: number }
+>();
+
+export function recentUploadedStart(roomId: string, sessionId: string) {
+  const start = starts.get(sessionId);
+  const now = Date.now();
+  if (
+    !start ||
+    start.roomId !== roomId ||
+    now - start.createdAt > 30000 ||
+    start.expiresAt <= now
+  )
+    return null;
+  return {
+    playbackUrl: start.playbackUrl,
+    expiresInSeconds: Math.floor((start.expiresAt - now) / 1000),
+  };
+}
+
 const listeners = new Set<() => void>();
 
 function emitSessionAssetUpdate() {
@@ -66,6 +88,13 @@ export async function createUploadedPlaybackSessionReference(input: {
   assetId: string;
   roomId: string;
 }) {
+  const session = await createUploadedPlaybackSession(input);
+  return createUploadedSessionReference(session.id);
+}
+export async function createUploadedPlaybackSession(input: {
+  assetId: string;
+  roomId: string;
+}) {
   const response = await fetch("/api/media/room-sessions", {
     body: JSON.stringify(input),
     headers: { "Content-Type": "application/json" },
@@ -73,7 +102,9 @@ export async function createUploadedPlaybackSessionReference(input: {
   });
   const payload = (await response.json()) as {
     error?: string;
-    session?: { assetId: string; id: string };
+    session?: { assetId: string; id: string; roomId: string };
+    playbackUrl?: string;
+    expiresInSeconds?: number;
   };
 
   if (!response.ok || !payload.session) {
@@ -84,7 +115,23 @@ export async function createUploadedPlaybackSessionReference(input: {
     throw new Error("Uploaded media session did not match the queued asset.");
   }
 
+  if (
+    payload.session.roomId === input.roomId &&
+    payload.playbackUrl &&
+    payload.expiresInSeconds &&
+    payload.expiresInSeconds > 0
+  ) {
+    const createdAt = Date.now();
+    for (const [key, value] of starts)
+      if (createdAt - value.createdAt > 30000) starts.delete(key);
+    starts.set(payload.session.id, {
+      roomId: input.roomId,
+      playbackUrl: payload.playbackUrl,
+      createdAt,
+      expiresAt: createdAt + payload.expiresInSeconds * 1000,
+    });
+  }
   rememberUploadedSessionAsset(payload.session.id, payload.session.assetId);
 
-  return createUploadedSessionReference(payload.session.id);
+  return payload.session;
 }

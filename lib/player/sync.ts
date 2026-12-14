@@ -7,7 +7,7 @@ import type {
 
 export const DEFAULT_SYNC_THRESHOLDS = {
   hardSeekDriftSeconds: 1.5,
-  maxRateCorrection: 0.02,
+  maxRateCorrection: 0.04,
   rateCorrectionDriftSeconds: 1.5,
   settledDriftSeconds: 0.075,
 } satisfies SyncThresholds;
@@ -173,14 +173,16 @@ export function calculateCorrectivePlaybackRate({
   driftSeconds: number;
   thresholds?: SyncThresholds;
 }): number {
-  const rateOffset = clamp(
-    driftSeconds / thresholds.rateCorrectionDriftSeconds,
-    -1,
-    1,
+  if (Math.abs(driftSeconds) <= thresholds.settledDriftSeconds)
+    return normalizePlaybackRate(canonicalRate);
+  // Close large gaps quickly, tapering only in the final 250ms.
+  const correction = Math.min(
+    thresholds.maxRateCorrection,
+    Math.max(0.015, Math.abs(driftSeconds) * 0.16),
   );
 
   return normalizePlaybackRate(
-    canonicalRate + rateOffset * thresholds.maxRateCorrection,
+    canonicalRate + Math.sign(driftSeconds) * correction,
   );
 }
 

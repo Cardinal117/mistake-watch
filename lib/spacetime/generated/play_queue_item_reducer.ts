@@ -15,4 +15,5 @@ export default {
   clientActionId: __t.string(),
   queueItemId: __t.string(),
   roomId: __t.string(),
+  initialStatus: __t.string(),
 };

@@ -40,3 +40,10 @@ test("join midpoint sampling uses only the exact admission, not another device",
     null,
   );
 });
+
+test("matched join midpoint supersedes a one-way seed immediately", () => {
+  const clock = new StableClockOffset();
+  clock.sample(500, 1000);
+  assert.equal(clock.sample(50, 1010, true), 50);
+  assert.equal(clock.sample(600, 1020), 50);
+});

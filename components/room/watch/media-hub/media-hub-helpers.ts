@@ -1,9 +1,6 @@
 export { mediaAssetToHubItem } from "../library/media-asset-item";
 import { parseUploadedAssetReference } from "@/lib/media/uploaded-playback-reference";
-import {
-  createUploadedPlaybackSessionReference,
-  rememberUploadedSessionAsset,
-} from "@/lib/media/uploaded-room-session-client";
+import { createUploadedPlaybackSessionReference } from "@/lib/media/uploaded-room-session-client";
 import type {
   LoadSourceInput,
   MediaLibraryAsset,
@@ -45,8 +42,14 @@ export async function runFolderQueueAction(input: {
   onPlayQueueItem?(queueItemId: string): void;
   roomId: string;
 }) {
-  const { action, items, onAddQueueItem, onLoadSource, onPlayQueueItem, roomId } =
-    input;
+  const {
+    action,
+    items,
+    onAddQueueItem,
+    onLoadSource,
+    onPlayQueueItem,
+    roomId,
+  } = input;
 
   if (items.length === 0) {
     return;
@@ -121,34 +124,7 @@ export async function updateAssetVisibility(
   return payload.asset;
 }
 
-export async function createUploadedPlaybackSession(input: {
-  assetId: string;
-  roomId: string;
-}) {
-  const response = await fetch("/api/media/room-sessions", {
-    body: JSON.stringify(input),
-    headers: { "Content-Type": "application/json" },
-    method: "POST",
-  });
-  const payload = (await response.json()) as {
-    error?: string;
-    session?: {
-      assetId?: string;
-      id: string;
-    };
-  };
-
-  if (!response.ok || !payload.session) {
-    throw new Error(payload.error ?? "Uploaded media session could not start.");
-  }
-
-  rememberUploadedSessionAsset(
-    payload.session.id,
-    payload.session.assetId ?? input.assetId,
-  );
-
-  return payload.session;
-}
+export { createUploadedPlaybackSession } from "@/lib/media/uploaded-room-session-client";
 
 export async function approveAssetProcessing(assetId: string) {
   const response = await fetch(`/api/media/assets/${assetId}/processing`, {
@@ -279,7 +255,9 @@ export function sortUploadedLibraryItems(
 
   return [...items].sort((first, second) => {
     if (sortKey === "name") {
-      return naturalNameCollator.compare(first.title, second.title) * multiplier;
+      return (
+        naturalNameCollator.compare(first.title, second.title) * multiplier
+      );
     }
 
     if (sortKey === "duration_seconds") {

@@ -1,4 +1,7 @@
-import { rememberUploadedSessionAsset } from "@/lib/media/uploaded-room-session-client";
+import {
+  recentUploadedStart,
+  rememberUploadedSessionAsset,
+} from "@/lib/media/uploaded-room-session-client";
 import type { CanonicalPlaybackState, PlaybackMode } from "@/lib/player";
 import type { LiveRoomState } from "@/lib/spacetime";
 
@@ -74,7 +77,12 @@ export type ResolvedUploadedPlayback = {
 export async function resolveUploadedPlaybackSession(input: {
   roomId: string;
   sessionId: string;
+  initial?: boolean;
 }): Promise<ResolvedUploadedPlayback> {
+  if (input.initial) {
+    const start = recentUploadedStart(input.roomId, input.sessionId);
+    if (start) return start;
+  }
   const response = await fetch(
     `/api/media/room-sessions/${encodeURIComponent(
       input.sessionId,

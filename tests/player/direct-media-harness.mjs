@@ -31,6 +31,7 @@ export function player({ canControl = true, queue = [], mode = "watch" } = {}) {
   };
   const media = {
     src: "",
+    readyState: 0,
     currentTime: 20,
     duration: 120,
     paused: true,
@@ -201,7 +202,13 @@ export function player({ canControl = true, queue = [], mode = "watch" } = {}) {
     publications,
     advances,
     session,
+    ready() {
+      media.readyState = 4;
+      tree.props.children[0].props.onCanPlay();
+      render();
+    },
     async tick({ settle = true } = {}) {
+      media.readyState = 4;
       for (const callback of [...intervals.values()]) callback();
       await setImmediate();
       if (settle) flushTimeouts();

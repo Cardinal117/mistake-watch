@@ -237,6 +237,90 @@ test("DirectMediaPlayer schedules silent session renewal and protects viewers fr
   assert.match(playerSource, /silentRenewalAttemptedRef/);
   assert.match(playerSource, /if \(canControlPlaybackRef\.current\)/);
   assert.match(routeSource, /extendActiveRoomMediaSessionIfExpiring/);
-  assert.match(routeSource, /isHostEligibleForDirectMediaGateway/);
-  assert.match(routeSource, /directOrigin:\s*useDirectOrigin\s*\?\s*config\.directOrigin\s*:\s*undefined/);
+  const shared = await readFile(
+    path.join(rootDir, "app/api/media/room-sessions/bootstrap.ts"),
+    "utf8",
+  );
+  const create = await readFile(
+    path.join(rootDir, "app/api/media/room-sessions/route.ts"),
+    "utf8",
+  );
+  for (const route of [routeSource, create])
+    assert.match(route, /return createMediaGatewayBootstrapResponse/);
+  assert.match(shared, /isHostEligibleForDirectMediaGateway/);
+  assert.match(
+    shared,
+    /directOrigin:\s*useDirectOrigin\s*\?\s*config\.directOrigin\s*:\s*undefined/,
+  );
+});
+
+test("concurrent denials share authorization only for the same credential and retry later", async () => {
+  worker.clearAuthorizationCacheForTests();
+  let calls = 0;
+  const request = (credential) =>
+    worker.handleRangeGatewayRequest(
+      new Request("https://media.mistakestudios.com/room-sessions/s1/content", {
+        headers: { Cookie: "__Secure-mw_media_access=" + credential },
+      }),
+      {
+        AUTHORIZATION_ORIGIN: "https://watch.example",
+        MEDIA_BUCKET: {},
+        MEDIA_GATEWAY_ORIGIN_SECRET: "o".repeat(48),
+      },
+      {
+        fetch: async () => {
+          calls++;
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          return new Response(null, { status: 403 });
+        },
+        reportRequest() {},
+      },
+    );
+  const responses = await Promise.all(["one", "one", "two"].map(request));
+  assert.deepEqual(
+    responses.map((r) => r.status),
+    [403, 403, 403],
+  );
+  assert.equal(calls, 2);
+  await request("one");
+  assert.equal(calls, 3);
+});
+
+test("creator bootstrap is scoped by room and session and expires before renewal", async () => {
+  const { default: vm } = await import("node:vm");
+  const source = await readFile(
+    path.join(rootDir, "lib/media/uploaded-room-session-client.ts"),
+    "utf8",
+  );
+  const moduleExports = {};
+  let now = 1000;
+  vm.runInNewContext(
+    ts.transpileModule(source, {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+      },
+    }).outputText,
+    {
+      exports: moduleExports,
+      require: () => ({ createUploadedSessionReference: (id) => id }),
+      Date: { now: () => now },
+      fetch: async () =>
+        Response.json({
+          session: { id: "s", roomId: "r", assetId: "a" },
+          playbackUrl: "/media",
+          expiresInSeconds: 3600,
+        }),
+    },
+  );
+  await moduleExports.createUploadedPlaybackSessionReference({
+    assetId: "a",
+    roomId: "r",
+  });
+  const { recentUploadedStart } = moduleExports;
+  assert.equal(recentUploadedStart("r", "s").playbackUrl, "/media");
+  assert.equal(recentUploadedStart("other", "s"), null);
+  assert.equal(recentUploadedStart("r", "other"), null);
+  now += 31000;
+  assert.equal(recentUploadedStart("r", "s"), null);
 });

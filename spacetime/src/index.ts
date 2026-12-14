@@ -934,10 +934,11 @@ export const load_media_source = spacetimedb.reducer(
     source_title: t.string(),
     source_type: t.string(),
     source_url: t.string(),
+    initial_status: t.string().default("paused"),
   },
   (
     ctx,
-    { actor_member_id, room_id, source_title, source_type, source_url },
+    { initial_status, actor_member_id, room_id, source_title, source_type, source_url },
   ) => {
     const authority = getAuthorizedHost(ctx, room_id, actor_member_id);
 
@@ -975,7 +976,7 @@ export const load_media_source = spacetimedb.reducer(
       source_type: normalizeSourceType(source_type),
       source_url: trimmedUrl,
       source_duration_seconds: undefined,
-      status: "paused",
+      status: initial_status === "playing" ? "playing" : "paused",
     });
   },
 );
@@ -1851,8 +1852,9 @@ export const play_queue_item = spacetimedb.reducer(
     client_action_id: t.string().default(""),
     queue_item_id: t.string(),
     room_id: t.string(),
+    initial_status: t.string().default("paused"),
   },
-  (ctx, { actor_member_id, client_action_id, queue_item_id, room_id }) => {
+  (ctx, { initial_status, actor_member_id, client_action_id, queue_item_id, room_id }) => {
     const authority = getAuthorizedPlaybackActor(ctx, room_id, actor_member_id);
     const queueItem = ctx.db.live_queue_item.queue_item_id.find(queue_item_id);
 
@@ -1898,7 +1900,7 @@ export const play_queue_item = spacetimedb.reducer(
       authority.session,
       queueItem,
       playbackSourceUrl,
-      "paused",
+      initial_status === "playing" && queueItem.source_type !== "youtube" ? "playing" : "paused",
       {
         actorMemberId: actor_member_id,
         outcome: "skipped",
