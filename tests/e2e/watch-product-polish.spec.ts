@@ -24,10 +24,12 @@ qa(
     await expect(page.locator(".watch-side-rail")).toBeVisible();
     const rail = (await page.locator(".watch-side-rail").boundingBox())!;
     const cinema = (await player.boundingBox())!;
-    const back = (await page.locator(".watch-desktop-back").boundingBox())!;
+    const tabs = page.locator(".watch-source-tabs");
+    await expect(tabs.getByRole("tab", { name: "Now Playing" })).toHaveAttribute("aria-selected", "true");
     const dock = (await page.locator(".watch-dock-return").boundingBox())!;
-    expect(dock.x - (back.x + back.width)).toBeLessThanOrEqual(20);
-    expect(back.x).toBeGreaterThan(720);
+    expect(dock.x).toBeGreaterThan(720);
+    const views = (await tabs.boundingBox())!;
+    expect(views.x + views.width).toBeLessThanOrEqual(dock.x);
     expect(cinema.x + cinema.width).toBeLessThanOrEqual(rail.x);
     expect(rail.x + rail.width).toBeLessThanOrEqual(1440);
     await expect(video).toHaveAttribute("data-original", "yes");
@@ -36,7 +38,7 @@ qa(
       animations: "disabled",
     });
     await page
-      .getByRole("button", { name: "Back to catalogue", exact: true })
+      .getByRole("button", { name: "Dock player", exact: true })
       .click();
     await expect(video).toHaveAttribute("data-original", "yes");
   },

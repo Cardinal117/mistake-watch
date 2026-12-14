@@ -233,12 +233,19 @@ export function WatchDesignFixture({
       }));
     },
     loadMediaSource: (input: {
+      initialStatus?: "paused" | "playing";
       sourceUrl: string;
       sourceTitle: string;
       sourceType: string;
     }) => {
       record("load", input);
-      setSession((current) => ({ ...current, ...input }));
+      setSession((current) => ({
+        ...current,
+        ...input,
+        status: input.initialStatus ?? "paused",
+        positionSeconds: 0,
+        serverUpdatedMs: Date.now(),
+      }));
     },
     addQueueItem: (input: unknown) => {
       record("add", input);

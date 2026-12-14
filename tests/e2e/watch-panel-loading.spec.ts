@@ -9,18 +9,23 @@ qa(
       release = resolve;
     });
     let requested = false;
-    await page.route("**/*watch-workspaces*", async (route) => {
-      requested = true;
-      await pending;
-      await route.continue();
-    });
     try {
+      await page.setViewportSize({ width: 390, height: 844 });
       await page.goto("/dev/watch-design");
       const video = page.locator("video");
       await expect(video).toBeVisible();
       const original = await video.elementHandle();
       await page.getByRole("button", { name: "Play", exact: true }).click();
-      await page.getByRole("button", { name: "Queue", exact: true }).click();
+      // Turbopack names lazy chunks by hash, so identify the workspace by its export.
+      await page.route("**/_next/static/chunks/*.js*", async (route) => {
+        const response = await route.fetch();
+        if ((await response.text()).includes("WatchWorkspaces")) {
+          requested = true;
+          await pending;
+        }
+        await route.fulfill({ response });
+      });
+      await page.getByRole("tab", { name: /^Queue \(/ }).click();
       await expect.poll(() => requested).toBe(true);
       await expect(video).toBeVisible();
       await expect(

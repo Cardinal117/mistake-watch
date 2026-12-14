@@ -13,30 +13,22 @@ import {
   useState,
 } from "react";
 import dynamic from "next/dynamic";
-import {
-  ArrowLeft,
-  Home,
-  ListVideo,
-  MoreHorizontal,
-  PanelRight,
-  Plus,
-  Users,
-  Search,
-} from "lucide-react";
-import { ListenModeTabs } from "../listen/header/header-tools";
+import { ArrowLeft } from "lucide-react";
+import { useWatchGestures } from "./use-watch-gestures";
 import { useUploadedSessionAssetId } from "@/lib/media/uploaded-room-session-client";
 import { useMediaPreferences } from "@/lib/recommendations/use-media-preferences";
-import { RoomHomeToolbar } from "../shared/room-home-toolbar";
+
 import { MediaStage } from "../media-stage";
 import { TransportControls } from "../transport-controls";
 import type { RoomQueueItem } from "@/lib/rooms";
-import type { WatchModeLayoutProps } from "./contracts";
+import type { WatchMediaHubItem, WatchModeLayoutProps } from "./contracts";
 import { getQueueItems } from "./presentation";
 import { useMediaLibrary } from "./media-hub/use-media-library";
 import { WatchBrowser } from "./browse/watch-browser";
 import { WatchQueueRail } from "./watch-queue-rail";
 import { WatchArtworkBackdrop } from "./watch-artwork-backdrop";
 import { WatchMiniQueue } from "./watch-mini-queue";
+import { WatchMobileNav, WatchViewBar } from "./watch-view-bar";
 import { WatchRoomHeader } from "./watch-room-header";
 import {
   resolveWatchActiveMedia,
@@ -62,6 +54,7 @@ import "./watch-room.css";
 import "./watch-browse-layout.css";
 import "./watch-fullscreen.css";
 import "./watch-product-polish.css";
+import "./watch-navigation.css";
 
 function WatchPanelLoading() {
   return (
@@ -79,14 +72,6 @@ const WatchMediaHubDiscovery = dynamic(
     import("./media-hub/watch-media-hub").then((m) => m.WatchMediaHubDiscovery),
   { loading: WatchPanelLoading },
 );
-const destinations = [
-  ["home", Home, "Home"],
-  ["queue", ListVideo, "Queue"],
-  ["add", Plus, "Add"],
-  ["social", Users, "Social"],
-  ["more", MoreHorizontal, "More"],
-] as const;
-
 export function WatchModeLayout({
   account,
   accountNotice,
@@ -98,6 +83,7 @@ export function WatchModeLayout({
   const [homeView, setHomeView] = useState<WatchHomeView>("browse");
   const [cinemaRequested, setCinema] = useState(false);
   const [floating, setFloating] = useState(false);
+  const [selected, setSelected] = useState<WatchMediaHubItem | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [cinemaReturn, setCinemaReturn] = useState<WatchWorkspace>("home");
   const [minimizedSource, setMinimizedSource] = useState<string | null>(null);
@@ -109,6 +95,9 @@ export function WatchModeLayout({
     error: fullscreenError,
     playerRef: fullscreenPlayerRef,
     reveal: revealFullscreen,
+    hide,
+    roomControls,
+    toggleRoomControls,
     shown: fullscreenShown,
     toggle: toggleFullscreen,
   } = useWatchFullscreen(
@@ -144,7 +133,7 @@ export function WatchModeLayout({
     account.accountStatus === "active";
   const hasSource = Boolean(liveRoom.snapshot.session?.sourceUrl);
   const cinema =
-    cinemaRequested || (viewport.desktop && hasSource && screen === "queue");
+    hasSource && (cinemaRequested || (viewport.desktop && screen === "queue"));
   // Only a resolved denial changes the default source surface. Loading and errors
   // remain in the catalogue so its status and retry action stay available.
   const catalogueDenied =
@@ -187,15 +176,6 @@ export function WatchModeLayout({
   }, [screen]);
 
   function navigate(next: WatchWorkspace) {
-    if (next === "queue" && viewport.desktop && hasSource) {
-      openCinema();
-      requestAnimationFrame(() =>
-        document
-          .querySelector<HTMLElement>(".watch-mini-queue-search input")
-          ?.focus(),
-      );
-      return;
-    }
     if (next === "manage" && isOwner) {
       setManageMounted(true);
     }
@@ -219,6 +199,7 @@ export function WatchModeLayout({
     setMinimizedSource(null);
   }, []);
   function openCinema() {
+    setMinimizedSource(null);
     setCinemaReturn(viewport.desktop && screen === "queue" ? "home" : screen);
     restoreFocus.current = document.activeElement as HTMLElement;
     setCinema(true);
@@ -254,6 +235,17 @@ export function WatchModeLayout({
     return () => window.removeEventListener("keydown", escape);
   }, [backToBrowse, cinema, fullscreenActive, minimizedSource]);
 
+  const youtube = liveRoom.snapshot.session?.sourceType === "youtube";
+  const gestures = useWatchGestures({
+    playerRef: fullscreenPlayerRef,
+    cinema,
+    fullscreen: fullscreenActive,
+    sourceUrl,
+    openCinema,
+    browse,
+    toggleFullscreen,
+    liveRoom,
+  });
   const fullscreenContextValue = useMemo(
     () => ({ active: fullscreenActive, toggle: toggleFullscreen }),
     [fullscreenActive, toggleFullscreen],
@@ -288,78 +280,25 @@ export function WatchModeLayout({
           liveRoom={liveRoom}
           navigate={navigate}
           themeStyle={themeStyle}
-          onCinema={hasSource ? openCinema : undefined}
         />
-        <div className="watch-viewbar">
-          <div className="watch-desktop-toolbar">
-            <ListenModeTabs
-              mode="watch"
-              canSwitch={liveRoom.canManageAuthority && connected}
-              onSwitchMode={liveRoom.switchMode}
-            />
-            {cinema ? (
-              <button className="watch-desktop-back" onClick={backToBrowse}>
-                <ArrowLeft aria-hidden />
-                Back to catalogue
-              </button>
-            ) : (
-              <>
-                <label className="watch-global-search">
-                  <Search aria-hidden />
-                  <input
-                    type="search"
-                    aria-label="Search media"
-                    placeholder="Search your library"
-                    value={searchQuery}
-                    onChange={(event) => {
-                      setSearchQuery(event.target.value);
-                      if (screen !== "home") browse();
-                    }}
-                  />
-                </label>
-                <div
-                  className="watch-source-tabs"
-                  role="tablist"
-                  aria-label="Media source"
-                >
-                  {!catalogueDenied && (
-                    <button
-                      role="tab"
-                      aria-selected={workspace === "home"}
-                      onClick={browse}
-                    >
-                      Catalogue
-                    </button>
-                  )}
-                  <button
-                    role="tab"
-                    aria-selected={workspace === "add"}
-                    onClick={() => navigate("add")}
-                  >
-                    YouTube &amp; links
-                  </button>
-                </div>
-              </>
-            )}
-            {cinema && (
-              <button className="watch-dock-return" onClick={browse}>
-                <PanelRight aria-hidden />
-                Dock player
-              </button>
-            )}
-          </div>
-          {cinema ? (
-            <button className="watch-mobile-cinema-back" onClick={backToBrowse}>
-              <ArrowLeft />
-              {cinemaReturn === "home"
-                ? "Back to browsing"
-                : "Back to " +
-                  (cinemaReturn === "manage"
-                    ? "library management"
-                    : cinemaReturn)}
-            </button>
-          ) : null}
-        </div>
+        <WatchViewBar
+          hasSource={hasSource}
+          cinema={cinema}
+          catalogueDenied={catalogueDenied}
+          workspace={workspace}
+          queueCount={upcoming.length}
+          searchQuery={searchQuery}
+          setSearchQuery={(value) => {
+            setSelected(null);
+            setSearchQuery(value);
+          }}
+          browse={() => {
+            setSelected(null);
+            browse();
+          }}
+          openCinema={openCinema}
+          navigate={navigate}
+        />
         <main className="watch-main">
           <section
             className="watch-player"
@@ -368,11 +307,27 @@ export function WatchModeLayout({
             ref={fullscreenPlayerRef}
             data-watch-fullscreen
             data-provider={liveRoom.snapshot.session?.sourceType}
-            data-controls-visible={fullscreenShown}
+            data-controls-visible={fullscreenShown || (youtube && roomControls)}
+            data-room-controls={youtube && roomControls}
+            onPointerLeave={hide}
             onPointerMove={revealFullscreen}
             onPointerDown={revealFullscreen}
             onFocusCapture={revealFullscreen}
           >
+            {fullscreenActive && (
+              <div className="watch-fullscreen-top">
+                <span>{liveRoom.snapshot.session?.sourceTitle}</span>
+                {youtube && (
+                  <button
+                    aria-expanded={roomControls}
+                    onClick={toggleRoomControls}
+                  >
+                    Room controls
+                  </button>
+                )}
+                <button onClick={toggleFullscreen}>Exit fullscreen</button>
+              </div>
+            )}
             <WatchMinimizedBar
               dock={dock}
               minimized={minimized}
@@ -397,13 +352,14 @@ export function WatchModeLayout({
               className="watch-viewport room-stage-mode-panel"
               data-mode="watch"
               ref={stageRef}
+              {...gestures}
               tabIndex={-1}
             >
               <MediaStage
                 liveRoom={liveRoom}
                 poster={activeMedia.thumbnailUrl ?? undefined}
                 room={room}
-                showYouTubeControls={false}
+                showYouTubeControls={true}
               />
             </div>
             <TransportControls
@@ -429,37 +385,17 @@ export function WatchModeLayout({
             )}
           </section>
           <div className="watch-content" ref={contentRef} tabIndex={-1}>
-            {(screen === "home" || screen === "add" || screen === "more") && (
-              <RoomHomeToolbar
-                mode="watch"
-                canSwitch={liveRoom.canManageAuthority && connected}
-                onSwitchMode={liveRoom.switchMode}
-                selected={
-                  workspace === "home"
-                    ? "catalogue"
-                    : workspace === "add"
-                      ? "links"
-                      : null
-                }
-                options={[
-                  ...(!catalogueDenied
-                    ? [{ id: "catalogue", label: "Catalogue" }]
-                    : []),
-                  { id: "links", label: "YouTube & links" },
-                ]}
-                onSelect={(id) =>
-                  id === "catalogue" ? browse() : navigate("add")
-                }
-              />
-            )}
             <div className="watch-home-content" hidden={workspace !== "home"}>
               <WatchBrowser
+                selected={selected}
+                setSelected={setSelected}
                 activeAssetId={activeMedia.activeAssetId}
                 library={library}
                 items={items}
                 liveRoom={liveRoom}
                 roomId={room.id}
                 preferences={preferences}
+                onPlay={openCinema}
                 onAdd={() => navigate("add")}
                 onManage={() => navigate("manage")}
                 isOwner={isOwner}
@@ -530,7 +466,16 @@ export function WatchModeLayout({
                 <WatchQueueRail
                   items={items}
                   liveRoom={liveRoom}
-                  onOpenQueue={() => navigate("queue")}
+                  onOpenQueue={() => {
+                    openCinema();
+                    requestAnimationFrame(() =>
+                      document
+                        .querySelector<HTMLElement>(
+                          ".watch-mini-queue-search input",
+                        )
+                        ?.focus(),
+                    );
+                  }}
                 />
               )}
             </aside>
@@ -541,18 +486,7 @@ export function WatchModeLayout({
             {liveRoom.errorMessage}
           </div>
         )}
-        <nav className="watch-mobile-nav" aria-label="Room navigation">
-          {destinations.map(([id, Icon, label]) => (
-            <button
-              key={id}
-              aria-current={screen === id ? "page" : undefined}
-              onClick={() => navigate(id)}
-            >
-              <Icon />
-              <span>{label}</span>
-            </button>
-          ))}
-        </nav>
+        <WatchMobileNav screen={screen} navigate={navigate} />
       </div>
     </WatchFullscreenContext.Provider>
   );

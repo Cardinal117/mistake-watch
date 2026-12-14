@@ -22,6 +22,7 @@ export function useWatchFullscreen(playing: boolean, provider?: string | null) {
   const trigger = useRef<HTMLElement | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [active, setActive] = useState(false);
+  const [roomControls, setRoomControls] = useState(false);
   const [shown, setShown] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const toggle = useCallback(async () => {
@@ -33,6 +34,13 @@ export function useWatchFullscreen(playing: boolean, provider?: string | null) {
         await document.exitFullscreen();
       } else {
         if (typeof player.requestFullscreen !== "function") {
+          const video = player.querySelector<
+            HTMLVideoElement & { webkitEnterFullscreen?(): void }
+          >("video");
+          if (video?.webkitEnterFullscreen) {
+            video.webkitEnterFullscreen();
+            return;
+          }
           setError(
             "Fullscreen is unavailable in this browser. Open cinema for a larger player.",
           );
@@ -50,7 +58,7 @@ export function useWatchFullscreen(playing: boolean, provider?: string | null) {
   const reveal = useCallback(() => {
     setShown(true);
     if (timer.current) clearTimeout(timer.current);
-    if (!playing || provider === "youtube") return;
+    if (!active || (!playing && provider !== "youtube")) return;
     const hide = () => {
       const controls = playerRef.current?.querySelector(".watch-transport");
       if (
@@ -63,7 +71,7 @@ export function useWatchFullscreen(playing: boolean, provider?: string | null) {
       setShown(false);
     };
     timer.current = setTimeout(hide, 3000);
-  }, [playing, provider]);
+  }, [active, playing, provider]);
   useEffect(() => {
     const frame = requestAnimationFrame(reveal);
     return () => {
@@ -74,6 +82,7 @@ export function useWatchFullscreen(playing: boolean, provider?: string | null) {
   useEffect(() => {
     function change() {
       const isActive = document.fullscreenElement === playerRef.current;
+      setRoomControls(false);
       setActive(isActive);
       if (!isActive && trigger.current) {
         const previous = trigger.current;
@@ -108,7 +117,12 @@ export function useWatchFullscreen(playing: boolean, provider?: string | null) {
     error,
     playerRef,
     reveal,
-    shown: !playing || provider === "youtube" || shown,
+    hide: () => {
+      if (active && (playing || provider === "youtube")) setShown(false);
+    },
+    roomControls,
+    toggleRoomControls: () => setRoomControls((value) => !value),
+    shown: (!playing && provider !== "youtube") || shown,
     toggle,
   };
 }

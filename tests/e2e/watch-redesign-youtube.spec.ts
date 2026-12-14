@@ -18,6 +18,7 @@ qa(
         ) {
           this.iframe = document.createElement("iframe");
           this.iframe.title = "YouTube lifecycle fixture";
+          this.iframe.dataset.fs = String(options.playerVars.fs);
           this.iframe.dataset.controls = String(options.playerVars.controls);
           this.iframe.srcdoc =
             "<body style='background:#171721;color:white'>Provider lifecycle fixture</body>";
@@ -70,9 +71,9 @@ qa(
     );
     const iframe = page.getByTitle("YouTube lifecycle fixture");
     await expect(iframe).toBeVisible();
-    await expect(iframe).toHaveAttribute("data-controls", "0");
+    await expect(iframe).toHaveAttribute("data-controls", "1");
     const original = await iframe.elementHandle();
-    for (const name of ["Open cinema", "Back to browsing"])
+    for (const name of ["Open cinema", "Dock player"])
       await page.getByRole("button", { name, exact: true }).click();
     await page.setViewportSize({ width: 390, height: 844 });
     for (const name of ["Queue", "Add", "Social", "More"]) {
@@ -117,10 +118,22 @@ qa(
       .toBe(true);
     expect(await original!.evaluate((i) => i.isConnected)).toBe(true);
     const providerBox = (await iframe.boundingBox())!;
-    const controlsBox = (await page.locator(".watch-transport").boundingBox())!;
-    expect(providerBox.y + providerBox.height).toBeLessThanOrEqual(
-      controlsBox.y + 0.5,
-    );
+    await expect(iframe).toHaveAttribute("data-fs", "0");
+    const viewport = page.viewportSize()!;
+    expect(providerBox.height).toBeGreaterThanOrEqual(viewport.height - 2);
+    expect(providerBox.width).toBeGreaterThanOrEqual(viewport.width - 2);
+    const transport = page.locator(".watch-transport");
+    await expect(transport).toBeHidden();
+    await page.getByRole("button", { name: "Room controls" }).click();
+    await expect(transport).toBeVisible();
+    expect(
+      await page.evaluate(
+        () =>
+          document.elementFromPoint(innerWidth / 2, innerHeight - 25)?.tagName,
+      ),
+    ).toBe("IFRAME");
+    await page.getByRole("button", { name: "Room controls" }).click();
+    await expect(transport).toBeHidden();
     await page
       .getByRole("button", { name: "Exit fullscreen", exact: true })
       .click();

@@ -58,17 +58,23 @@ test("Listen QueueDrawer gates play action on canControlPlayback rather than can
   );
 });
 
-test("Personal room settings hide Invite heading and Watch header uses Cinema label", async () => {
-  const [settings, watchHeader] = await Promise.all([
+test("Personal room settings hide Invite heading and Watch keeps its mode switch and Now Playing navigation", async () => {
+  const [settings, watchHeader, watchLayout, viewBar] = await Promise.all([
     read("components/room/shared/room-settings.tsx"),
     read("components/room/watch/watch-room-header.tsx"),
+    read("components/room/watch/watch-mode-layout.tsx"),
+    read("components/room/watch/watch-view-bar.tsx"),
   ]);
 
   assert.match(
     settings,
     /room\.kind !== "personal"[\s\S]*Invite people[\s\S]*<InviteActions/,
   );
-  assert.match(watchHeader, /Cinema/);
+  assert.match(watchHeader, /<ModeSwitcher/);
+  assert.match(watchHeader, /<LogOut/);
+  assert.match(watchLayout, /<WatchViewBar/);
+  assert.match(viewBar, /Now Playing/);
+  assert.doesNotMatch(watchLayout, /<ModeSwitcher/);
   assert.doesNotMatch(watchHeader, /TV Mode/);
 });
 

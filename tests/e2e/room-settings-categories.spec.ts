@@ -77,10 +77,12 @@ for (const mode of ["watch", "listen"])
           .click();
         await expect(page.getByRole("dialog")).toBeVisible();
         await page.keyboard.press("Escape");
-        const toolbar = page.locator(".listen-home-toolbar");
+        const toolbar = page.locator(
+          mode === "watch" ? ".watch-viewbar" : ".listen-home-toolbar",
+        );
         await toolbar
           .getByRole("tab", {
-            name: mode === "watch" ? "YouTube & links" : "Visualizer",
+            name: mode === "watch" ? "YouTube & Links" : "Visualizer",
             exact: true,
           })
           .click();
@@ -95,10 +97,10 @@ for (const mode of ["watch", "listen"])
 qa("Watch Home and Add share the compact source toolbar", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await page.goto("/dev/watch-design");
-  const bar = page.locator(".listen-home-toolbar");
-  for (const name of ["Watch", "Listen", "Catalogue", "YouTube & links"])
+  const bar = page.locator(".watch-redesign");
+  for (const name of ["Watch", "Listen", "Catalogue", "YouTube & Links"])
     await expect(bar.getByRole("tab", { name, exact: true })).toBeVisible();
-  await bar.getByRole("tab", { name: "YouTube & links", exact: true }).click();
+  await bar.getByRole("tab", { name: "YouTube & Links", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Add media", exact: true }),
   ).toBeVisible();

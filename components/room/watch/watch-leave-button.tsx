@@ -16,6 +16,7 @@ export function WatchLeaveButton({
       <button
         className={className}
         aria-label="Leave room"
+        title="Leave room"
         onClick={() => dialog.current?.showModal()}
       >
         {children}

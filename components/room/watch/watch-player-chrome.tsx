@@ -1,10 +1,12 @@
 "use client";
 
+import { useWatchFullscreenControls } from "./use-watch-fullscreen";
 import { useRef } from "react";
 import {
   ChevronUp,
   ExternalLink,
   GripHorizontal,
+  Maximize2,
   Minus,
   PanelRight,
 } from "lucide-react";
@@ -105,6 +107,7 @@ export function WatchDockFrame({
   onToggleFloat: () => void;
   paused: boolean;
 }) {
+  const fullscreen = useWatchFullscreenControls();
   return (
     <div className="watch-dock-frame">
       <button
@@ -130,6 +133,13 @@ export function WatchDockFrame({
         onClick={onMinimize}
       >
         <Minus />
+      </button>
+      <button
+        aria-label="Fullscreen from dock"
+        title="Fullscreen"
+        onClick={fullscreen.toggle}
+      >
+        <Maximize2 aria-hidden />
       </button>
       <button aria-label="Open cinema" onClick={onOpenCinema}>
         <PanelRight />

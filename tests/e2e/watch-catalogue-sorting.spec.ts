@@ -135,3 +135,44 @@ qa("mobile History keeps the compact list readable", async ({ page }) => {
     animations: "disabled",
   });
 });
+
+qa(
+  "Play series opens Cinema and queues the remaining episodes in order",
+  async ({ page }) => {
+    await page.route("**/api/media/room-sessions", (route) =>
+      route.fulfill({
+        json: {
+          session: {
+            id: "00000000-0000-4000-8000-000000009999",
+            assetId: route.request().postDataJSON().assetId,
+          },
+        },
+      }),
+    );
+    await openNaturalLibrary(page);
+    await page
+      .getByLabel("Collection: All collections", { exact: true })
+      .click();
+    await page.getByText("Cinema nights", { exact: true }).click();
+    await page
+      .getByRole("button", { name: "Play series", exact: true })
+      .click();
+    await expect(page.locator(".watch-redesign")).toHaveAttribute(
+      "data-cinema",
+      "true",
+    );
+    const calls = await page.evaluate(() => window.watchQA!.calls);
+    expect(calls.map((call) => call.action)).toEqual([
+      "load",
+      "add",
+      "add",
+      "add",
+    ]);
+    expect(calls.map((call) => call.input)).toMatchObject([
+      { sourceTitle: "Voyagers S01E02", initialStatus: "playing" },
+      { sourceTitle: "Voyagers S01E14" },
+      { sourceTitle: "Voyagers S02E01" },
+      { sourceTitle: "Voyagers S10E01" },
+    ]);
+  },
+);

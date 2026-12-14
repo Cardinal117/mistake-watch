@@ -664,10 +664,10 @@ function DirectMediaPlayerCore({
         poster &&
         !localError &&
         (!decoded || pausedIntro) && (
-          <div className="pointer-events-none absolute inset-0 bg-black">
+          <div className="pointer-events-none absolute inset-0 z-10 bg-black">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img className="h-full w-full object-contain" alt="" src={poster} />
-            <span className="absolute bottom-3 left-3 rounded bg-black/70 px-2 py-1 text-xs text-white">
+            <span className="absolute top-3 left-3 rounded bg-black/70 px-2 py-1 text-xs text-white">
               {decoded ? "Paused" : "Loading..."}
             </span>
           </div>
