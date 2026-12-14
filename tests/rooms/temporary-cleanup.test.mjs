@@ -72,6 +72,9 @@ function table(rows = []) {
     insert: (r) => rows.push(r),
     delete: (r) => rows.splice(rows.indexOf(r), 1),
   };
+  t.by_room_id = {
+    filter: (id) => rows.filter((r) => r.room_id === id),
+  };
   t.room_id = {
     find: (id) => rows.find((r) => r.room_id === id),
     update: (r) => {
@@ -90,6 +93,10 @@ function context() {
     "room_permission",
     "room_seed_grant",
     "room_admission_grant",
+    "listener_grant",
+    "listener_cursor",
+    "listener_coverage",
+    "listener_receipt_outbox",
     "room_session",
     "live_queue_item",
     "room_chat_message",

@@ -47,9 +47,9 @@ export function recordRoomError(
     title,
   });
 
-  const roomErrors = [...ctx.db.room_error.iter()]
-    .filter((error) => error.room_id === roomId)
-    .sort((left, right) => Number(right.created_ms - left.created_ms));
+  const roomErrors = [...ctx.db.room_error.by_room_id.filter(roomId)].sort(
+    (left, right) => Number(right.created_ms - left.created_ms),
+  );
 
   roomErrors.slice(100).forEach((error) => {
     ctx.db.room_error.delete(error);

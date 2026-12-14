@@ -105,8 +105,10 @@ export function removeMemberSessions(
   roomId: string,
   memberId: string,
 ) {
-  for (const session of [...ctx.db.room_participant_session.iter()]) {
-    if (session.room_id === roomId && session.member_id === memberId) {
+  for (const session of [
+    ...ctx.db.room_participant_session.by_room_id.filter(roomId),
+  ]) {
+    if (session.member_id === memberId) {
       removeParticipantSession(ctx, session);
     }
   }
@@ -117,12 +119,10 @@ export function onlineMemberSessions(
   roomId: string,
   memberId: string,
 ) {
-  return [...ctx.db.room_participant_session.iter()]
+  return [...ctx.db.room_participant_session.by_room_id.filter(roomId)]
     .filter(
       (session) =>
-        session.room_id === roomId &&
-        session.member_id === memberId &&
-        session.status === "online",
+        session.member_id === memberId && session.status === "online",
     )
     .sort((a, b) => (a.last_seen_ms > b.last_seen_ms ? -1 : 1));
 }

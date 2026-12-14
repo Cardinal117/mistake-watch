@@ -158,14 +158,13 @@ export function useLiveRoom(room: RoomSnapshot): LiveRoomState {
       ...participant.permissions,
       [permission]: value,
     };
-    const queueAuthority = nextPermissions.queue;
 
     void reducers.setMemberPermissions({
       actorMemberId: currentMember.id,
-      canAddQueue: queueAuthority,
+      canAddQueue: nextPermissions.queue,
       canControlBrowser: nextPermissions.browser,
       canControlPlayback: nextPermissions.playback,
-      canManageQueue: queueAuthority,
+      canManageQueue: nextPermissions.manageQueue,
       roomId: room.id,
       targetMemberId: memberId,
     });
@@ -355,7 +354,7 @@ export function useLiveRoom(room: RoomSnapshot): LiveRoomState {
   }
 
   function playQueueItem(queueItemId: string) {
-    if (!currentMember || !canManageQueue || !reducers) {
+    if (!currentMember || !canControlPlayback || !reducers) {
       return;
     }
 
@@ -780,7 +779,7 @@ export function useLiveRoom(room: RoomSnapshot): LiveRoomState {
   }
 
   function setQueueMode(mode: QueueMode) {
-    if (!currentMember || !canManageQueue || !reducers) {
+    if (!currentMember || !canManageAuthority || !reducers) {
       return;
     }
 

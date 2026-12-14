@@ -17,6 +17,11 @@ export const recommendationEventOutbox = table(
         algorithm: "btree",
         columns: ["created_ms"],
       },
+      {
+        accessor: "by_event_id",
+        algorithm: "btree",
+        columns: ["event_id"],
+      },
     ],
     name: "recommendation_event_outbox",
   },
@@ -239,9 +244,11 @@ type TableAccess<Row> = {
 export type RecommendationAuthorityContext = {
   db: {
     guest_media_preference: TableAccess<GuestPreferenceRow> & {
+      by_room_id: { filter(roomId: string): Iterable<GuestPreferenceRow> };
       preference_key: { find(key: string): GuestPreferenceRow | undefined };
     };
     recommendation_event_outbox: TableAccess<EventRow> & {
+      by_room_id: { filter(roomId: string): Iterable<EventRow> };
       idempotency_key: { find(key: string): EventRow | undefined };
     };
     recommendation_event_overflow: TableAccess<EventOverflowRow> & {
@@ -255,6 +262,7 @@ export type RecommendationAuthorityContext = {
     };
     recommendation_processed_action: TableAccess<ProcessedActionRow> & {
       action_key: { find(key: string): ProcessedActionRow | undefined };
+      by_room_id: { filter(roomId: string): Iterable<ProcessedActionRow> };
     };
     recommendation_room_session: TableAccess<RoomSessionRow> & {
       room_id: { find(key: string): RoomSessionRow | undefined };

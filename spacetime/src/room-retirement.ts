@@ -12,54 +12,66 @@ export const retire_room = spacetimedb.reducer(
       throw new Error("Trusted authority required");
     if (
       purge &&
-      [...ctx.db.recommendation_event_outbox.iter()].some(
+      [...ctx.db.recommendation_event_outbox.by_room_id.filter(room_id)].some(
         (event) =>
-          event.room_id === room_id &&
-          (event.event_type === "media_liked" ||
-            event.event_type === "media_unliked"),
+          event.event_type === "media_liked" ||
+          event.event_type === "media_unliked",
       )
     ) {
       throw new Error("Pending preferences must be persisted before cleanup");
     }
     if (!ctx.db.retired_room.room_id.find(room_id))
       ctx.db.retired_room.insert({ room_id });
-    const tables = [
+    const indexedTables = [
       ctx.db.room_participant_session,
       ctx.db.room_participant_presence,
       ctx.db.room_participant,
       ctx.db.room_permission,
       ctx.db.room_seed_grant,
       ctx.db.room_admission_grant,
+      ctx.db.listener_grant,
+      ctx.db.listener_cursor,
       ...(purge
         ? [
-            ctx.db.room_session,
             ctx.db.live_queue_item,
             ctx.db.room_chat_message,
             ctx.db.room_error,
             ctx.db.room_kick,
             ctx.db.room_member_revocation,
-            ctx.db.room_rhythm_profile,
             ctx.db.guest_media_preference,
             ctx.db.recommendation_event_outbox,
-            ctx.db.recommendation_event_overflow,
             ctx.db.recommendation_playback_memory,
-            ctx.db.recommendation_playback_occurrence,
             ctx.db.recommendation_processed_action,
-            ctx.db.recommendation_room_session,
+            ctx.db.listener_coverage,
+            ctx.db.listener_receipt_outbox,
           ]
         : []),
     ];
-    for (const table of tables) {
-      // The concrete tables have differing row types; every selected table has
-      // room_id. Keep their actual rows for delete, never synthesize keys.
+    for (const table of indexedTables) {
       const scoped = table as unknown as {
-        iter(): Iterable<{ room_id: string }>;
+        by_room_id: { filter(id: string): Iterable<{ room_id: string }> };
         delete(row: { room_id: string }): unknown;
       };
-      for (const row of [...scoped.iter()])
-        if (row.room_id === room_id) scoped.delete(row);
+      for (const row of [...scoped.by_room_id.filter(room_id)])
+        scoped.delete(row);
     }
-    if (!purge) {
+    if (purge) {
+      const singletonTables = [
+        ctx.db.room_session,
+        ctx.db.room_rhythm_profile,
+        ctx.db.recommendation_event_overflow,
+        ctx.db.recommendation_playback_occurrence,
+        ctx.db.recommendation_room_session,
+      ];
+      for (const table of singletonTables) {
+        const scoped = table as unknown as {
+          room_id: { find(id: string): { room_id: string } | undefined };
+          delete(row: { room_id: string }): unknown;
+        };
+        const row = scoped.room_id.find(room_id);
+        if (row) scoped.delete(row);
+      }
+    } else {
       const session = ctx.db.room_session.room_id.find(room_id);
       if (session)
         ctx.db.room_session.room_id.update({

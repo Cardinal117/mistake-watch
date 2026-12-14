@@ -144,6 +144,10 @@ function table(key) {
   const rows = new Map();
   return {
     [key]: { find: (id) => rows.get(id) },
+    by_room_id: {
+      filter: (roomId) =>
+        [...rows.values()].filter((row) => row.room_id === roomId),
+    },
     iter: () => rows.values(),
     insert: (r) => (rows.set(r[key], r), r),
     delete: (r) => rows.delete(r[key]),

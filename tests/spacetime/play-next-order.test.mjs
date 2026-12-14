@@ -35,6 +35,8 @@ function fixture(allowed = true) {
   const scope = vm.createContext({
     t: new Proxy({}, { get: () => () => type }), spacetimedb: { reducer: (_, fn) => fn },
     calculatePlayNextQueuePosition: calculations.exports.calculatePlayNextQueuePosition,
+    MAX_ROOM_QUEUE_ITEMS: 250,
+    activeQueueItems: (_, room) => [...rows.values()].filter(row => row.room_id === room && (row.status === "queued" || row.status === "playing")),
     queuedQueueItems: (_, room) => [...rows.values()].filter(row => row.room_id === room && row.status === "queued").sort((a,b) => a.position-b.position),
     getAuthorizedQueueManager: () => allowed ? {} : null,
     getAuthorizedQueueAddActor: () => allowed ? {} : null,
