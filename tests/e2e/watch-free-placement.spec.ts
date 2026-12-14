@@ -15,7 +15,8 @@ for (const width of [390, 1440])
       .evaluate((el) => el.setAttribute("data-original", "yes"));
     const start = (await player.boundingBox())!;
     const handle = (await grip.boundingBox())!;
-    const target = { x: width === 390 ? 55 : 450, y: 180 };
+    const bar = (await page.locator(".watch-viewbar").boundingBox())!;
+    const target = { x: width === 390 ? 55 : 450, y: bar.y + bar.height + 40 };
     await page.mouse.move(handle.x + 20, handle.y + 20);
     await page.mouse.down();
     await page.mouse.move(

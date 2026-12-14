@@ -24,11 +24,7 @@ qa(
     const before = await page
       .locator("video")
       .evaluate((v) => (v as HTMLVideoElement).currentTime);
-    for (const name of [
-      "Open queue",
-      "Back to catalogue",
-      "Add media",
-    ]) {
+    for (const name of ["Open queue", "Dock player", "Add media"]) {
       await page.getByRole("button", { name, exact: true }).first().click();
       if (name === "Open queue")
         await expect(page.locator(".watch-redesign")).toHaveAttribute(
@@ -366,9 +362,7 @@ qa(
     await expect(
       page.getByRole("button", { name: "Details: Afterlight", exact: true }),
     ).toHaveCount(0);
-    await page
-      .getByRole("button", { name: "Open queue", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Open queue", exact: true }).click();
     await expect(page.locator(".watch-redesign")).toHaveAttribute(
       "data-screen",
       "home",
@@ -410,7 +404,11 @@ qa(
       .poll(() =>
         page.evaluate(() => window.watchQA!.calls.map((c) => c.action)),
       )
-      .toEqual(["load", "playback"]);
+      .toEqual(["load"]);
+    await expect(page.locator(".watch-redesign")).toHaveAttribute(
+      "data-cinema",
+      "true",
+    );
     await expect(page.locator("video")).toHaveJSProperty("paused", false);
   },
 );

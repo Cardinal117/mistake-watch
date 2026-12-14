@@ -63,7 +63,7 @@ watchTest(
     await expect(
       page
         .getByRole("tablist", { name: "Media source" })
-        .getByRole("tab", { name: "YouTube & links" }),
+        .getByRole("tab", { name: "YouTube & Links" }),
     ).toHaveAttribute("aria-selected", "true");
     await expect(page.locator("video")).toBeVisible();
   },
@@ -197,7 +197,7 @@ watchTest(
       "true",
     );
     await page
-      .getByRole("button", { name: "Back to catalogue", exact: true })
+      .getByRole("button", { name: "Dock player", exact: true })
       .click();
     expect(
       await original!.evaluate((el) => el === document.querySelector("video")),
@@ -256,7 +256,7 @@ watchTest(
       page.getByRole("button", { name: "Fullscreen video", exact: true }),
     ).toBeVisible();
     await page
-      .getByRole("button", { name: "Back to browsing", exact: true })
+      .getByRole("button", { name: "Dock player", exact: true })
       .click();
     await expect(
       page.getByRole("searchbox", { name: "Search media" }),

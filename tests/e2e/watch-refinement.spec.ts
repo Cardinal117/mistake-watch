@@ -139,7 +139,7 @@ qa(
       .getByRole("searchbox", { name: "Search media" })
       .fill("Afterlight");
     await page
-      .getByRole("tab", { name: "YouTube & links", exact: true })
+      .getByRole("tab", { name: "YouTube & Links", exact: true })
       .click();
     await expect(
       page.getByRole("heading", { name: "Add media", exact: true }),

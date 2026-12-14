@@ -1,13 +1,6 @@
 "use client";
 import { memo, useMemo, useRef, useState, type RefObject } from "react";
-import {
-  ArrowLeft,
-  Film,
-  Folder,
-  Grid2X2,
-  List,
-  Search,
-} from "lucide-react";
+import { ArrowLeft, Film, Folder, Grid2X2, List, Search } from "lucide-react";
 import type { LiveRoomState } from "@/lib/spacetime";
 import type { MediaPreferenceController } from "@/lib/recommendations/use-media-preferences";
 import { GRID_CATALOGUE_BATCH_SIZE } from "@/lib/media/catalogue-window";
@@ -37,8 +30,11 @@ export const WatchBrowser = memo(function WatchBrowser({
   roomId,
   preferences,
   onAdd,
+  onPlay,
   onManage,
   isOwner,
+  selected,
+  setSelected,
   searchQuery,
   onSearchQueryChange,
 }: {
@@ -51,6 +47,9 @@ export const WatchBrowser = memo(function WatchBrowser({
   onAdd(): void;
   onManage(): void;
   isOwner: boolean;
+  onPlay(): void;
+  selected: WatchMediaHubItem | null;
+  setSelected(item: WatchMediaHubItem | null): void;
   searchQuery?: string;
   onSearchQueryChange?(query: string): void;
 }) {
@@ -62,7 +61,6 @@ export const WatchBrowser = memo(function WatchBrowser({
   const [limit, setLimit] = useState(GRID_CATALOGUE_BATCH_SIZE);
   const [sort, setSort] = useState<WatchCatalogueSort>("natural");
   const [historyView, setHistoryView] = useState<"list" | "cards">("list");
-  const [selected, setSelected] = useState<WatchMediaHubItem | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const collectionRowRef = useRef<HTMLDivElement>(null);
@@ -70,7 +68,10 @@ export const WatchBrowser = memo(function WatchBrowser({
   const hasExternalSearch =
     searchQuery !== undefined && onSearchQueryChange !== undefined;
   const query = hasExternalSearch ? searchQuery : localQuery;
-  const playCoordinator = useWatchPlayCoordinator(liveRoom);
+  const playCoordinator = useWatchPlayCoordinator(liveRoom, () => {
+    setSelected(null);
+    onPlay();
+  });
   const allowed = library.libraryAccess?.canAccessUploadedCatalogue === true;
   const assets = useMemo(
     () =>
@@ -232,18 +233,22 @@ export const WatchBrowser = memo(function WatchBrowser({
         ref={scrollRef}
         hidden={Boolean(selectedVisible)}
       >
-        <label className="watch-search watch-browser-search">
-          <Search aria-hidden />
-          <input
-            aria-label="Search media"
-            placeholder={
-              tab === "history" ? "Search room history" : "Search your library"
-            }
-            value={query}
-            onChange={(e) => changeQuery(e.target.value)}
-            type="search"
-          />
-        </label>
+        {!hasExternalSearch && (
+          <label className="watch-search watch-browser-search">
+            <Search aria-hidden />
+            <input
+              aria-label="Search media"
+              placeholder={
+                tab === "history"
+                  ? "Search room history"
+                  : "Search your library"
+              }
+              value={query}
+              onChange={(e) => changeQuery(e.target.value)}
+              type="search"
+            />
+          </label>
+        )}
         {tab === "library" && allowed && (
           <div className="watch-library-tools">
             <WatchCollectionFilter

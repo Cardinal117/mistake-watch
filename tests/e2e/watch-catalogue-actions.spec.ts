@@ -79,16 +79,17 @@ qa(
       .poll(() =>
         page.evaluate(() => window.watchQA?.calls.map((call) => call.action)),
       )
-      .toEqual(["load", "playback"]);
+      .toEqual(["load"]);
     const calls = await page.evaluate(() => window.watchQA?.calls);
     expect(calls?.[0].input).toMatchObject({
       sourceTitle: "Afterlight",
       sourceUrl: "mw-uploaded-session:00000000-0000-4000-8000-000000009999",
     });
-    expect(calls?.[1].input).toMatchObject({
-      positionSeconds: 0,
-      status: "playing",
-    });
+    expect(calls?.[0].input).toMatchObject({ initialStatus: "playing" });
+    await expect(page.locator(".watch-redesign")).toHaveAttribute(
+      "data-cinema",
+      "true",
+    );
   },
 );
 
@@ -138,12 +139,12 @@ qa(
       .poll(() =>
         page.evaluate(() => window.watchQA?.calls.map((call) => call.action)),
       )
-      .toEqual(["load", "playback"]);
+      .toEqual(["load"]);
     releaseA();
     await expect.poll(() => finishedA).toBe(true);
 
     const calls = await page.evaluate(() => window.watchQA?.calls);
-    expect(calls?.map((call) => call.action)).toEqual(["load", "playback"]);
+    expect(calls?.map((call) => call.action)).toEqual(["load"]);
     expect(calls?.[0].input).toMatchObject({
       sourceTitle: "The Long Way Home",
       sourceUrl: "mw-uploaded-session:00000000-0000-4000-8000-000000008888",

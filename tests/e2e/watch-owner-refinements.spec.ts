@@ -19,6 +19,7 @@ qa("Cinema fills the stage and groups the transport", async ({ page }) => {
 qa("paused dock minimizes and restores the exact media", async ({ page }) => {
   await page.goto("/dev/watch-design");
   const video = await page.locator("video").elementHandle();
+  await page.getByRole("button", { name: "Float player", exact: true }).click();
   await page
     .getByRole("button", { name: "Minimize player", exact: true })
     .click();
@@ -39,7 +40,7 @@ qa("paused dock minimizes and restores the exact media", async ({ page }) => {
 });
 qa("queue text drags without invoking play", async ({ page }) => {
   await page.goto("/dev/watch-design");
-  await page.getByRole("button", { name: "Queue", exact: true }).click();
+  await page.getByRole("tab", { name: /^Queue \(/ }).click();
   const row = page.locator('[data-queue-id="queue-3"] .watch-queue-copy');
   const from = (await row.boundingBox())!;
   const to = (await page.locator('[data-queue-id="queue-1"]').boundingBox())!;
@@ -71,6 +72,8 @@ for (const viewport of [
     async ({ page }) => {
       await page.setViewportSize(viewport);
       await page.goto("/dev/watch-design");
+      if (viewport.width >= 1024)
+        await page.getByRole("button", { name: "Float player", exact: true }).click();
       await page
         .getByRole("button", { name: "Minimize player", exact: true })
         .click();
@@ -78,6 +81,7 @@ for (const viewport of [
       await expect(
         page.getByRole("button", { name: /Restore player/ }),
       ).toBeVisible();
+      await expect(player).toHaveCSS("overflow", "clip");
       expect(
         await player.evaluate((el) => {
           const style = getComputedStyle(el);
@@ -103,7 +107,7 @@ qa(
   async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/dev/watch-design");
-    const mode = page.locator('.listen-home-modes [role="tablist"]');
+    const mode = page.locator('.watch-desktop-mode [role="tablist"]');
     await expect(page.locator(".watch-mobile-mode")).toBeHidden();
     await expect(mode).toBeVisible();
     for (const name of ["Watch", "Listen"]) {

@@ -59,6 +59,7 @@ export function buildYouTubePlayerVars(
     autoplay: 0,
     controls: showNativeControls ? 1 : 0,
     enablejsapi: 1,
+    fs: 0,
     origin,
     playsinline: 1,
     rel: 0,

@@ -4,9 +4,7 @@ qa(
   "queue menu dismisses on outside click and opening another menu",
   async ({ page }) => {
     await page.goto("/dev/watch-design");
-    await page
-      .getByRole("button", { name: "Open queue", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Open queue", exact: true }).click();
     const first = page.getByLabel("More actions for The Long Way Home", {
       exact: true,
     });
@@ -61,7 +59,7 @@ for (const width of [1440, 390]) {
       ).toBeHidden();
       await expect(
         page.getByRole("tablist", { name: "Media source" }),
-      ).toHaveCount(width >= 1024 ? 1 : 0);
+      ).toHaveCount(1);
       const art = (await page.locator(".watch-detail-art").boundingBox())!;
       expect(Math.abs(art.x + art.width / 2 - width / 2)).toBeLessThan(20);
       const back = page.getByRole("button", {
@@ -85,6 +83,19 @@ for (const width of [1440, 390]) {
         page.getByRole("searchbox", { name: "Search media" }),
       ).toHaveValue("Afterlight");
       await expect(card).toBeFocused();
+      await card.click();
+      await page.getByRole("tab", { name: "Catalogue", exact: true }).click();
+      await expect(card).toBeVisible();
+      await card.click();
+      await page
+        .getByRole("searchbox", { name: "Search media" })
+        .fill("Canopy");
+      await expect(
+        page.getByRole("button", {
+          name: "Details: Into the Canopy",
+          exact: true,
+        }),
+      ).toBeVisible();
       expect(
         await video!.evaluate((el) => el === document.querySelector("video")),
       ).toBe(true);

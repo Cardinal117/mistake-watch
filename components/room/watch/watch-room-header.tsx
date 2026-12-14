@@ -1,14 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import {
-  ArrowLeft,
-  ListVideo,
-  MoreHorizontal,
-  Plus,
-  Users,
-  Monitor,
-  Settings,
-} from "lucide-react";
+import { LogOut, MoreHorizontal, Plus, Users, Settings } from "lucide-react";
 import { Avatar } from "@/components/ui";
 import { BrandLockup } from "@/components/brand";
 import { WatchLeaveButton } from "./watch-leave-button";
@@ -28,11 +20,9 @@ export function WatchRoomHeader({
   liveRoom,
   navigate,
   themeStyle,
-  onCinema,
 }: Pick<WatchModeLayoutProps, "account" | "room" | "liveRoom"> & {
   navigate(screen: WatchWorkspace): void;
   themeStyle: CSSProperties;
-  onCinema?(): void;
 }) {
   const photo =
     account.status === "signed-in"
@@ -56,9 +46,6 @@ export function WatchRoomHeader({
   const connected = liveRoom.connectionStatus === "connected";
   return (
     <header className="watch-room-header">
-      <WatchLeaveButton className="watch-icon-button">
-        <ArrowLeft />
-      </WatchLeaveButton>
       <BrandLockup
         compact
         mode="watch"
@@ -96,16 +83,6 @@ export function WatchRoomHeader({
         <button className="watch-add-button" onClick={() => navigate("add")}>
           <Plus />
           Add media
-        </button>
-        {onCinema && (
-          <button className="watch-tv-action" onClick={onCinema}>
-            <Monitor aria-hidden />
-            Cinema
-          </button>
-        )}
-        <button onClick={() => navigate("queue")}>
-          <ListVideo />
-          Queue
         </button>
         <button
           className="watch-social-action"
@@ -183,6 +160,9 @@ export function WatchRoomHeader({
       >
         <Settings aria-hidden />
       </button>
+      <WatchLeaveButton className="watch-icon-button watch-leave">
+        <LogOut aria-hidden />
+      </WatchLeaveButton>
     </header>
   );
 }

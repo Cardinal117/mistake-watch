@@ -10,7 +10,10 @@ import { parseDurationSeconds } from "../presentation";
 export type WatchMediaAction = "play" | "next" | "add";
 export type WatchPlayCoordinator = ReturnType<typeof useWatchPlayCoordinator>;
 
-export function useWatchPlayCoordinator(liveRoom: LiveRoomState) {
+export function useWatchPlayCoordinator(
+  liveRoom: LiveRoomState,
+  onPlay: () => void,
+) {
   const generation = useRef(0);
   const mounted = useRef(true);
   const currentRoom = useRef(liveRoom);
@@ -35,6 +38,7 @@ export function useWatchPlayCoordinator(liveRoom: LiveRoomState) {
   }, []);
 
   return {
+    onPlay,
     begin() {
       generation.current += 1;
       return generation.current;
@@ -60,6 +64,7 @@ export function useWatchPlayCoordinator(liveRoom: LiveRoomState) {
       )
         return false;
       room.loadMediaSource({ ...input, initialStatus: "playing" });
+      onPlay();
       return true;
     },
   };
@@ -128,6 +133,8 @@ export function useWatchMediaActions({
           await liveRoom.playQueueItemNow(item.id, {
             isCurrent: () => playCoordinator.isCurrent(requestGeneration),
           });
+          if (playCoordinator.isCurrent(requestGeneration))
+            playCoordinator.onPlay();
         } else {
           const sourceUrl = assetId
             ? await createUploadedPlaybackSessionReference({ assetId, roomId })

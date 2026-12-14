@@ -9,6 +9,8 @@ for (const mode of ["listen", "watch"])
       await page.evaluate(() => window.watchQA!.setQueueNextFlag("queue-1", true));
       if (mode === "listen" && width === 1440)
         await page.getByRole("button", { name: "Open queue drawer" }).click();
+      else if (mode === "watch")
+        await page.getByRole("tab", { name: /^Queue \(/ }).click();
       else
         await page.getByRole("button", { name: "Queue", exact: true }).click();
       const button = page.getByRole("button", { name: "Play The Long Way Home next", exact: true });

@@ -7,12 +7,7 @@ for (const width of [1440, 390]) {
     async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/dev/watch-design");
-      await page
-        .getByRole("navigation", {
-          name: width < 768 ? "Room navigation" : "Room tools",
-        })
-        .getByRole("button", { name: "Queue", exact: true })
-        .click();
+      await page.getByRole("tab", { name: /^Queue \(/ }).click();
       const current = page.locator('[data-queue-id="queue-0"]');
       await expect(
         current.getByRole("img", { name: "4 copies in queue" }),

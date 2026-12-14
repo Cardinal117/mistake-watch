@@ -3,7 +3,6 @@ import { useTransportPreview } from "../use-transport-preview";
 import { useRef } from "react";
 import {
   Maximize2,
-  Minimize2,
   VolumeX,
   Pause,
   Play,
@@ -180,13 +179,12 @@ export function WatchTransportView(p: Props) {
           <Repeat2 />
         </button>
         <button
-          aria-label={
-            fullscreen.active ? "Exit fullscreen" : "Fullscreen video"
-          }
+          hidden={fullscreen.active}
+          aria-label="Fullscreen video"
           disabled={p.awaitingMedia}
           onClick={fullscreen.toggle}
         >
-          {fullscreen.active ? <Minimize2 /> : <Maximize2 />}
+          <Maximize2 />
         </button>
       </div>
       {!p.canControl && (
