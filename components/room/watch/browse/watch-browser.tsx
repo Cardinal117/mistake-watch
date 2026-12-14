@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useMemo, useRef, useState, type RefObject } from "react";
 import {
   ArrowLeft,
   Film,
@@ -29,7 +29,7 @@ import "./watch-catalogue-polish.css";
 
 type Library = ReturnType<typeof useMediaLibrary>;
 
-export function WatchBrowser({
+export const WatchBrowser = memo(function WatchBrowser({
   activeAssetId,
   library,
   items,
@@ -468,4 +468,4 @@ export function WatchBrowser({
       )}
     </div>
   );
-}
+});

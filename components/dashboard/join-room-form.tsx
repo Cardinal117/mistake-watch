@@ -5,6 +5,7 @@ import { useFormStatus } from "react-dom";
 import { Link2 } from "lucide-react";
 
 import { Button, Input, RoomTransitionOverlay } from "@/components/ui";
+import { DisplayNameInput } from "@/components/identity/display-name-input";
 import { markRoomTransition } from "@/lib/performance/room-transition";
 import { joinRoomAction } from "@/lib/rooms/actions";
 import { cx } from "@/lib/ui";
@@ -24,12 +25,10 @@ export function JoinRoomForm({ attached = false }: JoinRoomFormProps) {
           : "rounded-xl border border-white/10 bg-surface-container/70 p-4 backdrop-blur-xl",
       )}
     >
-      <Input
+      <DisplayNameInput
         className="h-12"
         label="Display name"
-        name="display-name"
         placeholder="Your name"
-        required
       />
       <Input
         className="h-12"

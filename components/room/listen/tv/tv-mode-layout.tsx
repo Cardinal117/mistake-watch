@@ -156,6 +156,11 @@ export function ListenTvModeLayout({
   }
 
   async function requestTvFullscreen() {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+      return;
+    }
+
     const target = shellRef.current;
 
     if (!target || typeof target.requestFullscreen !== "function") {
@@ -206,11 +211,17 @@ export function ListenTvModeLayout({
             <Disc3 className="h-28 w-28" aria-hidden />
           </div>
         )}
-        <div className="absolute inset-0 bg-[linear-gradient(90deg,rgb(0_0_0_/_0.64),transparent_46%,rgb(0_0_0_/_0.24)),linear-gradient(180deg,rgb(0_0_0_/_0.16),rgb(0_0_0_/_0.12)_38%,rgb(0_0_0_/_0.76))]" />
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_18%_82%,rgb(var(--listen-primary)_/_0.22),transparent_34%),radial-gradient(circle_at_88%_20%,rgb(var(--listen-secondary)_/_0.12),transparent_32%)]" />
         <div
           aria-hidden
-          className="absolute inset-0 transition-colors duration-500"
+          className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgb(0_0_0_/_0.64),transparent_46%,rgb(0_0_0_/_0.24)),linear-gradient(180deg,rgb(0_0_0_/_0.16),rgb(0_0_0_/_0.12)_38%,rgb(0_0_0_/_0.76))]"
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_18%_82%,rgb(var(--listen-primary)_/_0.22),transparent_34%),radial-gradient(circle_at_88%_20%,rgb(var(--listen-secondary)_/_0.12),transparent_32%)]"
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 transition-colors duration-500"
           style={{ backgroundColor: `rgb(0 0 0 / ${dimOpacity})` }}
         />
       </div>
@@ -325,7 +336,9 @@ export function ListenTvModeLayout({
                 <TvControlButton
                   disabled={!canControl}
                   label={
-                    queueAutoplayEnabled ? "Disable repeat" : "Enable repeat"
+                    queueAutoplayEnabled
+                      ? "Disable queue autoplay"
+                      : "Enable queue autoplay"
                   }
                   onClick={() =>
                     liveRoom.setQueueAutoplay(!queueAutoplayEnabled)
@@ -333,7 +346,7 @@ export function ListenTvModeLayout({
                   selected={queueAutoplayEnabled}
                 >
                   <Repeat2 className="h-6 w-6" aria-hidden />
-                  <span>Repeat</span>
+                  <span>Autoplay</span>
                 </TvControlButton>
               </div>
 
@@ -344,17 +357,18 @@ export function ListenTvModeLayout({
                 )}
               >
                 <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-md border border-white/8 bg-black/24 px-4 py-3 backdrop-blur-md">
-                  {volume <= 0 ? (
-                    <VolumeX
-                      className="h-5 w-5 text-on-surface-variant"
-                      aria-hidden
-                    />
-                  ) : (
-                    <Volume2
-                      className="h-5 w-5 text-on-surface-variant"
-                      aria-hidden
-                    />
-                  )}
+                  <IconButton
+                    className="h-8 w-8 hover:bg-[rgb(var(--listen-primary)/0.08)] hover:text-[rgb(var(--listen-primary))]"
+                    label={volume <= 0 ? "Unmute audio" : "Mute audio"}
+                    onClick={() => onVolumeChange(volume <= 0 ? 100 : 0)}
+                    variant="ghost"
+                  >
+                    {volume <= 0 ? (
+                      <VolumeX className="h-5 w-5" aria-hidden />
+                    ) : (
+                      <Volume2 className="h-5 w-5" aria-hidden />
+                    )}
+                  </IconButton>
                   <Slider
                     label="TV mode volume"
                     max={100}

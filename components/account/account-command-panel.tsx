@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   BadgeCheck,
@@ -85,11 +85,31 @@ export function AccountCommandPanel({
   const signInHref = `/auth/sign-in?next=${encodeURIComponent(safeNextPath)}`;
   const signOutHref = `/auth/sign-out?next=${encodeURIComponent(safeNextPath)}`;
   const showPanel = open || embedded;
+  useEffect(() => {
+    if (!open || embedded) {
+      return;
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [embedded, open]);
   const accountModal = showPanel ? (
     <div
       aria-labelledby="account-command-title"
       aria-modal={embedded ? undefined : true}
       className="fixed inset-0 z-[160] grid place-items-center bg-surface-container-lowest/62 px-4 py-4 backdrop-blur-md sm:px-6"
+      onClick={(event) => {
+        if (!embedded && event.target === event.currentTarget) {
+          setOpen(false);
+        }
+      }}
       role={embedded ? "region" : "dialog"}
     >
       <section className="grid h-[calc(100dvh-2rem)] min-h-0 w-full max-w-5xl overflow-clip rounded-lg border border-white/10 bg-surface/78 shadow-screen-glow backdrop-blur-xl md:h-[min(760px,calc(100dvh-2rem))] md:grid-cols-[15rem_minmax(0,1fr)]">
@@ -445,7 +465,13 @@ function AccountPanelContent({
         <HardwareAvatarSection
           avatarKey={avatarKey}
           displayName={displayName}
-          role={signedIn ? "guest" : "host"}
+          role={
+            account.status === "signed-in" &&
+            account.role === "owner" &&
+            account.accountStatus === "active"
+              ? "host"
+              : "guest"
+          }
         />
       </div>
     );
@@ -519,7 +545,7 @@ function AccountPanelContent({
         {getTabTitle(activeTab)}
       </p>
       <h4 className="mt-2 text-headline-md font-semibold text-on-surface">
-        Foundation ready
+        {activeTab === "privacy" ? "Identity-only privacy" : "Account status"}
       </h4>
       <p className="mt-3 max-w-2xl text-body-md text-on-surface-variant">
         {getPlaceholderCopy(activeTab, signedIn)}
@@ -646,10 +672,10 @@ function getTabTitle(tab: AccountPanelTab) {
 
 function getPlaceholderCopy(tab: AccountPanelTab, signedIn: boolean) {
   if (tab === "privacy") {
-    return "Provider tokens stay server-side. This task does not request or store YouTube, Drive, playlist, history, contacts, calendar, or offline access.";
+    return "Sign-in is strictly identity-only. Provider tokens stay server-side, and Mistake Watch never requests YouTube, Drive, playlist, history, contacts, calendar, or offline access.";
   }
 
   return signedIn
-    ? "Account role, sign-out, and profile status are active. Deeper account settings are staged for later tasks."
+    ? "Account identity, roles, and saved rooms are active across devices."
     : "Sign-in is optional. Guest-first room access remains available without a Google account.";
 }

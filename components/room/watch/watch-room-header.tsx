@@ -100,7 +100,7 @@ export function WatchRoomHeader({
         {onCinema && (
           <button className="watch-tv-action" onClick={onCinema}>
             <Monitor aria-hidden />
-            TV Mode
+            Cinema
           </button>
         )}
         <button onClick={() => navigate("queue")}>

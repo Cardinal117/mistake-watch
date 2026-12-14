@@ -10,11 +10,11 @@ import { RoomLoadingResolved } from "@/components/ui/room-loading/fallback";
 import {
   Badge,
   Button,
-  Input,
   Panel,
   RoomTransitionOverlay,
   buttonClassName,
 } from "@/components/ui";
+import { DisplayNameInput } from "@/components/identity/display-name-input";
 import { markRoomTransition } from "@/lib/performance/room-transition";
 import { joinRoomFromInviteAction } from "@/lib/rooms/actions";
 import type { RoomJoinPreview } from "@/lib/rooms/types";
@@ -49,8 +49,7 @@ export function RoomJoinGate({
               Join {preview?.name ?? "this room"}
             </h1>
             <p className="max-w-2xl text-body-md text-on-surface-variant">
-              Enter a display name to create a room-scoped guest identity for
-              this browser. Accounts and friends are still a later layer.
+              Enter a display name to join this room as a guest in this browser.
             </p>
           </div>
 
@@ -66,12 +65,10 @@ export function RoomJoinGate({
               type="hidden"
               value={preview?.code ?? ""}
             />
-            <Input
+            <DisplayNameInput
               className="h-12"
               label="Display name"
-              name="display-name"
               placeholder="Your name"
-              required
             />
             <InviteJoinSubmitButton
               disabled={!inviteToken && !preview?.code}

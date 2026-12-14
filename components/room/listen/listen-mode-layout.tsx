@@ -13,7 +13,13 @@ import {
   useOptimisticAdds,
 } from "../queue/use-optimistic-adds";
 
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type CSSProperties,
+} from "react";
 import dynamic from "next/dynamic";
 import { RoomLoadingFallback } from "@/components/ui/room-loading/fallback";
 import { dispatchPlayerVolume } from "@/lib/player/local-controls";
@@ -75,6 +81,7 @@ export function ListenModeLayout({
   accountNotice,
   liveRoom,
   room,
+  stageRef,
 }: ListenModeLayoutProps) {
   useRoomShellReady(
     room.id,
@@ -147,31 +154,50 @@ export function ListenModeLayout({
     [currentItem?.sourceUrl, session?.sourceUrl],
   );
   const listenTheme = useArtworkTheme(activeArtworkUrl, fallbackListenTheme);
-  const listenThemeStyle = {
-    ...getListenPresentationVariables(
-      visualIntensity,
+  const listenThemeStyle = useMemo(
+    () =>
+      ({
+        ...getListenPresentationVariables(
+          visualIntensity,
+          backgroundDimming,
+          backgroundVibrancy,
+        ),
+        "--listen-background-primary": listenTheme.backgroundPrimary,
+        "--listen-background-secondary": listenTheme.backgroundSecondary,
+        "--listen-primary": listenTheme.primary,
+        "--brand-primary": readableWatchAccent(listenTheme.primary),
+        "--brand-secondary": readableWatchAccent(listenTheme.secondary),
+        "--listen-control-accent": readableWatchAccent(listenTheme.primary),
+        "--listen-secondary": listenTheme.secondary,
+        "--listen-shadow": listenTheme.shadow,
+        "--listen-wave": listenTheme.wave,
+        "--listen-player-rail-width": "clamp(380px, 22.5vw, 420px)",
+        "--listen-shell-gap": "1rem",
+        "--listen-shell-inset": "0.75rem",
+        "--listen-workspace-inset": "clamp(0.75rem, 1vw, 1rem)",
+        "--listen-workspace-left":
+          "calc(var(--listen-shell-inset) + var(--listen-player-rail-width) + var(--listen-shell-gap))",
+        "--listen-room-columns": "var(--listen-player-rail-width) minmax(0,1fr)",
+        "--listen-collapsed-queue-height":
+          queuedItems.length > 0 ? "4.5rem" : "3rem",
+      }) as CSSProperties,
+    [
       backgroundDimming,
       backgroundVibrancy,
-    ),
-    "--listen-background-primary": listenTheme.backgroundPrimary,
-    "--listen-background-secondary": listenTheme.backgroundSecondary,
-    "--listen-primary": listenTheme.primary,
-    "--brand-primary": readableWatchAccent(listenTheme.primary),
-    "--brand-secondary": readableWatchAccent(listenTheme.secondary),
-    "--listen-control-accent": readableWatchAccent(listenTheme.primary),
-    "--listen-secondary": listenTheme.secondary,
-    "--listen-shadow": listenTheme.shadow,
-    "--listen-wave": listenTheme.wave,
-    "--listen-player-rail-width": "clamp(380px, 22.5vw, 420px)",
-    "--listen-shell-gap": "1rem",
-    "--listen-shell-inset": "0.75rem",
-    "--listen-workspace-inset": "clamp(0.75rem, 1vw, 1rem)",
-    "--listen-workspace-left":
-      "calc(var(--listen-shell-inset) + var(--listen-player-rail-width) + var(--listen-shell-gap))",
-    "--listen-room-columns": "var(--listen-player-rail-width) minmax(0,1fr)",
-    "--listen-collapsed-queue-height":
-      queuedItems.length > 0 ? "4.5rem" : "3rem",
-  } as CSSProperties;
+      listenTheme.backgroundPrimary,
+      listenTheme.backgroundSecondary,
+      listenTheme.primary,
+      listenTheme.secondary,
+      listenTheme.shadow,
+      listenTheme.wave,
+      queuedItems.length,
+      visualIntensity,
+    ],
+  );
+  const personalFeedbackCopyValue = useMemo(
+    () => personalFeedbackCopy(account, room),
+    [account, room],
+  );
   useRoomBrandTheme(room.id, listenThemeStyle);
   const desktopShell = useDesktopListenShell();
   const currentPosition = useMemo(() => {
@@ -298,43 +324,59 @@ export function ListenModeLayout({
     }
   }
 
-  function applyQueueShuffle(strategy: "pinned" | "shuffle" | "smart") {
-    if (!canManageQueue || !isConnected) {
-      return;
-    }
-
-    const history = [
-      ...previousItems,
-      ...(currentItem ? [currentItem] : []),
-    ].map(toSmartShuffleItem);
-    const queued = queuedItems
-      .filter((item) => !item.pendingAdd)
-      .map(toSmartShuffleItem);
-    const originalPositions = new Map(
-      queued.map((item) => [item.queueItemId, item.position]),
-    );
-    const nextOrder =
-      strategy === "smart"
-        ? smartShuffleQueue(queued, history)
-        : strategy === "pinned"
-          ? [...queued].sort((first, second) => {
-              const firstPinned = first.isPinned || first.isPlayNext ? 0 : 1;
-              const secondPinned = second.isPinned || second.isPlayNext ? 0 : 1;
-
-              return (
-                firstPinned - secondPinned || first.position - second.position
-              );
-            })
-          : shuffleUpcomingQueue(queued);
-
-    const clientActionId = crypto.randomUUID();
-
-    nextOrder.forEach((item, index) => {
-      if (originalPositions.get(item.queueItemId) !== index) {
-        liveRoom.moveQueueItem(item.queueItemId, index, clientActionId);
+  const applyQueueShuffle = useCallback(
+    (strategy: "pinned" | "shuffle" | "smart") => {
+      if (!canManageQueue || !isConnected) {
+        return;
       }
-    });
-  }
+
+      const history = [
+        ...previousItems,
+        ...(currentItem ? [currentItem] : []),
+      ].map(toSmartShuffleItem);
+      const queued = queuedItems
+        .filter((item) => !item.pendingAdd)
+        .map(toSmartShuffleItem);
+      const originalPositions = new Map(
+        queued.map((item) => [item.queueItemId, item.position]),
+      );
+      const nextOrder =
+        strategy === "smart"
+          ? smartShuffleQueue(queued, history)
+          : strategy === "pinned"
+            ? [...queued].sort((first, second) => {
+                const firstPinned = first.isPinned || first.isPlayNext ? 0 : 1;
+                const secondPinned =
+                  second.isPinned || second.isPlayNext ? 0 : 1;
+
+                return (
+                  firstPinned - secondPinned || first.position - second.position
+                );
+              })
+            : shuffleUpcomingQueue(queued);
+
+      const clientActionId = crypto.randomUUID();
+
+      nextOrder.forEach((item, index) => {
+        if (originalPositions.get(item.queueItemId) !== index) {
+          liveRoom.moveQueueItem(item.queueItemId, index, clientActionId);
+        }
+      });
+    },
+    [canManageQueue, currentItem, isConnected, liveRoom, previousItems, queuedItems],
+  );
+  const handleShuffle = useCallback(
+    () => applyQueueShuffle("shuffle"),
+    [applyQueueShuffle],
+  );
+  const handleSmartShuffle = useCallback(
+    () => applyQueueShuffle("smart"),
+    [applyQueueShuffle],
+  );
+  const handlePinnedFirst = useCallback(
+    () => applyQueueShuffle("pinned"),
+    [applyQueueShuffle],
+  );
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -358,7 +400,12 @@ export function ListenModeLayout({
         return;
       }
 
-      if (event.key.toLowerCase() === "t") {
+      if (
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === "t"
+      ) {
         event.preventDefault();
         setTvSettingsOpen(false);
         setTvMode((current) => !current);
@@ -385,12 +432,13 @@ export function ListenModeLayout({
       onPlaybackChange={setPlayback}
       onPrevious={playPrevious}
       onSeek={seekTo}
-      onShuffle={() => applyQueueShuffle("shuffle")}
+      onShuffle={handleShuffle}
       onVolumeChange={setLocalVolume}
       queueAutoplayEnabled={session?.queueAutoplayEnabled ?? true}
       queuedItems={queuedItems}
       remainingQueueSeconds={remainingQueueSeconds}
       room={room}
+      stageRef={stageRef}
       volume={volume}
     />
   );
@@ -467,7 +515,7 @@ export function ListenModeLayout({
         onPrevious={playPrevious}
         onSeek={seekTo}
         onSettingsOpenChange={setTvSettingsOpen}
-        onShuffle={() => applyQueueShuffle("shuffle")}
+        onShuffle={handleShuffle}
         onTvSettingsChange={setTvSettings}
         onVolumeChange={setLocalVolume}
         queueAutoplayEnabled={session?.queueAutoplayEnabled ?? true}
@@ -484,9 +532,7 @@ export function ListenModeLayout({
 
   return (
     <OptimisticQueueContext.Provider value={optimisticAdds.actions}>
-      <PersonalFeedbackCopyContext.Provider
-        value={personalFeedbackCopy(account, room)}
-      >
+      <PersonalFeedbackCopyContext.Provider value={personalFeedbackCopyValue}>
         <ListenMobileLayout
           account={account}
           accountNotice={accountNotice}
@@ -507,6 +553,7 @@ export function ListenModeLayout({
           desktopQueue={
             <ListenQueueDrawer
               canAddQueue={liveRoom.canAddQueue}
+              canControlPlayback={canControl}
               canManageQueue={canManageQueue}
               isConnected={isConnected}
               nextPreparation={nextPreparation}
@@ -514,12 +561,12 @@ export function ListenModeLayout({
               onAddQueueItem={optimisticAdds.add}
               onClearQueue={liveRoom.clearQueue}
               onMoveQueueItem={liveRoom.moveQueueItem}
-              onPinnedFirst={() => applyQueueShuffle("pinned")}
+              onPinnedFirst={handlePinnedFirst}
               onPlayQueueItem={liveRoom.playQueueItemNow}
               onQueueItemPriorityChange={liveRoom.setQueueItemPriority}
               onRemoveQueueItem={liveRoom.removeQueueItem}
-              onShuffle={() => applyQueueShuffle("shuffle")}
-              onSmartShuffle={() => applyQueueShuffle("smart")}
+              onShuffle={handleShuffle}
+              onSmartShuffle={handleSmartShuffle}
               queueState={queueState}
               queueMode={session?.queueMode ?? "normal"}
               open={queueDrawerOpen}
