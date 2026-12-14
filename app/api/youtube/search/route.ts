@@ -46,7 +46,7 @@ export async function GET(request: Request) {
 
   return NextResponse.json(response, {
     headers: {
-      "Cache-Control": "private, max-age=0, s-maxage=600",
+      "Cache-Control": "private, no-store",
     },
   });
 }

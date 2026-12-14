@@ -5,6 +5,10 @@ import {
   UNKNOWN_YOUTUBE_AVAILABILITY,
 } from "./availability";
 import { InFlightRequestCache, TtlCache } from "./cache";
+import {
+  inspectYouTubeQuotaError,
+  isYouTubeQuotaCircuitOpen,
+} from "./quota-circuit";
 
 const YOUTUBE_VIDEOS_ENDPOINT = "https://www.googleapis.com/youtube/v3/videos";
 const METADATA_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -123,6 +127,20 @@ async function fetchYouTubeMetadata(
     });
   }
 
+  if (isYouTubeQuotaCircuitOpen()) {
+    return {
+      metadata: null,
+      reason: "YouTube metadata quota is temporarily exhausted.",
+      status: "unavailable",
+      availability: {
+        playable: true,
+        reason: "YouTube metadata quota is temporarily exhausted.",
+        source: "metadata",
+        status: "provider-unavailable",
+      },
+    };
+  }
+
   const requestUrl = new URL(YOUTUBE_VIDEOS_ENDPOINT);
   requestUrl.searchParams.set("id", videoId);
   requestUrl.searchParams.set("key", apiKey);
@@ -142,7 +160,8 @@ async function fetchYouTubeMetadata(
     });
 
     if (!response.ok) {
-      return cacheMetadata(videoId, {
+      await inspectYouTubeQuotaError(response);
+      return {
         metadata: null,
         reason: "YouTube metadata is temporarily unavailable.",
         status: "unavailable",
@@ -152,7 +171,7 @@ async function fetchYouTubeMetadata(
           source: "metadata",
           status: "provider-unavailable",
         },
-      });
+      };
     }
 
     const payload = (await response.json()) as YouTubeApiResponse;
@@ -177,8 +196,12 @@ async function fetchYouTubeMetadata(
       status: "available",
       availability: classifyYouTubeVideoStatus(item.status ?? {}),
     });
-  } catch {
-    return cacheMetadata(videoId, {
+  } catch (error) {
+    console.warn("[youtube:metadata] upstream lookup failed", {
+      message: error instanceof Error ? error.message : String(error),
+      videoId,
+    });
+    return {
       metadata: null,
       reason: "YouTube metadata lookup failed.",
       status: "unavailable",
@@ -188,7 +211,7 @@ async function fetchYouTubeMetadata(
         source: "metadata",
         status: "provider-unavailable",
       },
-    });
+    };
   }
 }
 

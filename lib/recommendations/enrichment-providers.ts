@@ -1,7 +1,7 @@
 import { readBoundedJson } from "./bounded-json";
 import { MBID, type RecordingCore } from "./musicbrainz-core";
 import { sourceIdentity } from "./automatic-identity";
-import { normalizeAudio, inspectTrackTags } from "./enrichment-evidence";
+import { inspectTrackTags } from "./enrichment-evidence";
 import type { EnrichmentProviders } from "./automatic-enrichment";
 
 const object = (v: unknown): Record<string, unknown> | null =>
@@ -180,31 +180,9 @@ export function createEnrichmentProviders(
     async audio(core) {
       if (!MBID.test(core.mbid) || core.lengthMs === null)
         return { status: "invalid" };
-      const low = await get(
-        new URL(`https://acousticbrainz.org/api/v1/${core.mbid}/low-level?n=0`),
-        2097152,
-      );
-      if (low.status !== "ready")
-        return low.status === "retry"
-          ? { status: "retry", retrySeconds: low.retrySeconds }
-          : { status: low.status };
-      await (
-        options.pause ??
-        ((ms: number) =>
-          new Promise<void>((resolve) => setTimeout(resolve, ms)))
-      )(1100);
-      const high = await get(
-        new URL(
-          `https://acousticbrainz.org/api/v1/${core.mbid}/high-level?n=0`,
-        ),
-        2097152,
-      );
-      if (high.status !== "ready")
-        return high.status === "retry"
-          ? { status: "retry", retrySeconds: high.retrySeconds }
-          : { status: high.status };
-      const data = normalizeAudio(low.data, high.data, core.lengthMs / 1000);
-      return data ? { status: "ready", data } : { status: "invalid" };
+      // AcousticBrainz permanently shut down in 2022; never issue dead outbound
+      // HTTP calls or 1.1s sleeps during shadow enrichment.
+      return { status: "missing" };
     },
   };
 }

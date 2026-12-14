@@ -4,6 +4,10 @@ import {
 } from "./availability";
 import { InFlightRequestCache, TtlCache } from "./cache";
 import {
+  inspectYouTubeQuotaError,
+  isYouTubeQuotaCircuitOpen,
+} from "./quota-circuit";
+import {
   normalizeYouTubeVideo,
   type YouTubeVideoMetadata,
 } from "./metadata";
@@ -92,7 +96,7 @@ async function fetchYouTubeSearch({
   cacheKey: string;
   pageToken?: string | null;
   query: string;
-}) {
+}): Promise<YouTubeSearchResponse> {
   const apiKey = getYouTubeApiKey();
 
   if (!apiKey) {
@@ -103,6 +107,16 @@ async function fetchYouTubeSearch({
       reason: "YouTube search is not configured.",
       status: "not-configured",
     });
+  }
+
+  if (isYouTubeQuotaCircuitOpen()) {
+    return {
+      items: [],
+      nextPageToken: null,
+      quotaCostEstimate: 0,
+      reason: "YouTube search quota is temporarily exhausted. Please retry later.",
+      status: "unavailable",
+    };
   }
 
   try {
@@ -137,14 +151,17 @@ async function fetchYouTubeSearch({
       quotaCostEstimate: 101,
       status: "available",
     });
-  } catch {
-    return cacheSearch(cacheKey, {
+  } catch (error) {
+    console.warn("[youtube:search] upstream lookup failed", {
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return {
       items: [],
       nextPageToken: null,
       quotaCostEstimate: 0,
       reason: "YouTube search is temporarily unavailable.",
       status: "unavailable",
-    });
+    };
   }
 }
 
@@ -179,7 +196,8 @@ async function fetchSearchIds({
   });
 
   if (!response.ok) {
-    throw new Error("YouTube search failed.");
+    await inspectYouTubeQuotaError(response);
+    throw new Error(`YouTube search failed (${response.status}).`);
   }
 
   return response.json() as Promise<YouTubeSearchApiResponse>;
@@ -204,7 +222,8 @@ async function fetchVideoMetadata(apiKey: string, ids: string[]) {
   });
 
   if (!response.ok) {
-    throw new Error("YouTube video metadata failed.");
+    await inspectYouTubeQuotaError(response);
+    throw new Error(`YouTube video metadata failed (${response.status}).`);
   }
 
   const payload = (await response.json()) as YouTubeVideosApiResponse;

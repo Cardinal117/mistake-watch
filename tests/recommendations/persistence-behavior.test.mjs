@@ -201,7 +201,8 @@ test("drain route uses the production cron-secret boundary", async () => {
     readFile(path.join(root, "vercel.json"), "utf8").then(JSON.parse),
   ]);
   assert.match(source, /process\.env\.CRON_SECRET/);
-  assert.match(source, /authorization.*Bearer/);
+  assert.match(source, /isTimingSafeBearerAuthorized/);
+  assert.match(source, /headers\.get\("authorization"\)/);
   assert.match(source, /status: 401/);
   assert.doesNotMatch(
     source,
