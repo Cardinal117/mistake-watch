@@ -165,6 +165,7 @@ export function RoomExperience({
         accountNotice={accountNotice}
         liveRoom={liveRoom}
         room={liveRoomSnapshot}
+        stageRef={stageRef}
       />
     );
   }

@@ -1,5 +1,6 @@
 "use client";
 
+import type { RefObject } from "react";
 import type { AccountSummary } from "@/lib/account/types";
 import type { RoomSnapshot } from "@/lib/rooms";
 import type { LiveRoomError, LiveRoomState } from "@/lib/spacetime";
@@ -13,6 +14,7 @@ export type ListenModeLayoutProps = {
   accountNotice?: "guest-room-attached";
   liveRoom: LiveRoomState;
   room: RoomSnapshot;
+  stageRef?: RefObject<HTMLDivElement | null>;
 };
 export type SourceLoadInput = {
   sourceTitle: string;

@@ -5,6 +5,7 @@ import { useFormStatus } from "react-dom";
 import { Plus } from "lucide-react";
 
 import { Button, Input, RoomTransitionOverlay } from "@/components/ui";
+import { DisplayNameInput } from "@/components/identity/display-name-input";
 import { markRoomTransition } from "@/lib/performance/room-transition";
 import { createRoomAction } from "@/lib/rooms/actions";
 import { cx } from "@/lib/ui";
@@ -31,17 +32,15 @@ export function CreateRoomForm({ attached = false, temporary=false }: CreateRoom
           className="h-12"
           label="Room name"
           name="room-name"
-          maxLength={temporary ? 60 : undefined}
+          maxLength={temporary ? 60 : 120}
           placeholder="Friday screening"
           required
         />
-        <Input
+        <DisplayNameInput
           className="h-12"
           label="Your display name"
-          name="display-name"
           maxLength={temporary ? 32 : undefined}
           placeholder="Mistake Host"
-          required
         />
       </div>
 

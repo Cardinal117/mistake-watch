@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -50,13 +51,15 @@ import {
 export type DiscoveryPanelProps = ComponentProps<typeof LegacyDiscoveryPanel> & {
   active?: boolean;
 };
-export function ListenDiscoveryPanel(props: DiscoveryPanelProps) {
+export const ListenDiscoveryPanel = memo(function ListenDiscoveryPanel(
+  props: DiscoveryPanelProps,
+) {
   return props.room.kind === "personal" ? (
     <PersonalDiscoveryPanel key={props.room.id} {...props} />
   ) : (
     <LegacyDiscoveryPanel {...props} />
   );
-}
+});
 
 function LegacyDiscoveryPanel({
   canAddQueue,

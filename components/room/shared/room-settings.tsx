@@ -122,11 +122,15 @@ export function RoomSettings({
                 {room.kind === "themed" && (
                   <RoomDirectionPanel roomId={room.id} />
                 )}
-                {room.kind !== "personal" && <h3>Invite people</h3>}
-                <InviteActions
-                  inviteUrl={room.inviteUrl}
-                  roomCode={room.code}
-                />
+                {room.kind !== "personal" && (
+                  <>
+                    <h3>Invite people</h3>
+                    <InviteActions
+                      inviteUrl={room.inviteUrl}
+                      roomCode={room.code}
+                    />
+                  </>
+                )}
                 {room.kind === "temporary" ? <TemporaryRoomNotice/> : <>
                 <h3>Save this room</h3>
                 <WatchSavedRoomToggle

@@ -2,7 +2,13 @@
 
 import { artistLabel } from "@/lib/ui/artist-label";
 
-import { useContext, type ReactNode } from "react";
+import {
+  useContext,
+  useEffect,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import {
   Disc3,
   Maximize2,
@@ -55,6 +61,7 @@ export function ListenNowPlayingPanel({
   queuedItems,
   remainingQueueSeconds,
   room,
+  stageRef,
   volume,
 }: {
   canControl: boolean;
@@ -77,10 +84,17 @@ export function ListenNowPlayingPanel({
   queuedItems: RoomQueueItem[];
   remainingQueueSeconds: number | null;
   room: RoomSnapshot;
+  stageRef?: RefObject<HTMLDivElement | null>;
   volume: number;
 }) {
   const openMobileQueue = useContext(ListenMobileQueueNavigation);
   const openVisualizer = useContext(ListenMobileVisualizerNavigation);
+  const lastVolumeRef = useRef(volume > 0 ? volume : 100);
+  useEffect(() => {
+    if (volume > 0) {
+      lastVolumeRef.current = volume;
+    }
+  }, [volume]);
   const session = liveRoom.snapshot.session;
   const liveSource = session?.sourceUrl ?? null;
   const liveSourceType = session?.sourceType ?? null;
@@ -167,7 +181,10 @@ export function ListenNowPlayingPanel({
             desktopShell && "h-full content-start px-3 py-3",
           )}
         >
-          <div className="listen-now-art relative h-[clamp(16rem,36vh,20rem)] shrink-0 overflow-hidden rounded-xl border border-white/10 bg-black shadow-[0_0_34px_rgb(var(--listen-shadow)/0.12),inset_0_0_0_1px_rgb(255_255_255_/_0.05)]">
+          <div
+            className="listen-now-art relative h-[clamp(16rem,36vh,20rem)] shrink-0 overflow-hidden rounded-xl border border-white/10 bg-black shadow-[0_0_34px_rgb(var(--listen-shadow)/0.12),inset_0_0_0_1px_rgb(255_255_255_/_0.05)]"
+            ref={stageRef}
+          >
             {thumbnailUrl ? (
               <>
                 {/* eslint-disable-next-line @next/next/no-img-element -- Provider thumbnails are external media artwork. */}
@@ -342,11 +359,20 @@ export function ListenNowPlayingPanel({
                 </button>
               )}
               <div className="listen-volume-control">
-                {volume <= 0 ? (
-                  <VolumeX aria-hidden />
-                ) : (
-                  <Volume2 aria-hidden />
-                )}
+                <button
+                  aria-label={volume <= 0 ? "Unmute audio" : "Mute audio"}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded text-on-surface-variant transition hover:text-on-surface"
+                  onClick={() =>
+                    onVolumeChange(volume <= 0 ? lastVolumeRef.current || 100 : 0)
+                  }
+                  type="button"
+                >
+                  {volume <= 0 ? (
+                    <VolumeX aria-hidden />
+                  ) : (
+                    <Volume2 aria-hidden />
+                  )}
+                </button>
                 <Slider
                   label="Volume"
                   min={0}

@@ -4,7 +4,14 @@ import {
   useRoomBrandTheme,
 } from "@/components/ui/room-loading/hooks";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import dynamic from "next/dynamic";
 import {
   ArrowLeft,
@@ -204,13 +211,13 @@ export function WatchModeLayout({
       )?.focus(),
     );
   }
-  function browse() {
+  const browse = useCallback(() => {
     setScreen("home");
     setHomeView("browse");
     setCinema(false);
     setFloating(false);
     setMinimizedSource(null);
-  }
+  }, []);
   function openCinema() {
     setCinemaReturn(viewport.desktop && screen === "queue" ? "home" : screen);
     restoreFocus.current = document.activeElement as HTMLElement;
@@ -218,7 +225,7 @@ export function WatchModeLayout({
     setFloating(false);
     setScreen("home");
   }
-  function backToBrowse() {
+  const backToBrowse = useCallback(() => {
     if (
       cinemaReturn === "home" ||
       (viewport.desktop && cinemaReturn === "queue")
@@ -229,7 +236,7 @@ export function WatchModeLayout({
       setCinema(false);
     }
     requestAnimationFrame(() => restoreFocus.current?.focus());
-  }
+  }, [browse, cinemaReturn, viewport.desktop]);
   // Install against the committed view before the next keyboard event, including
   // a fast Escape immediately after the dock's Cinema button is activated.
   useLayoutEffect(() => {
@@ -245,12 +252,15 @@ export function WatchModeLayout({
     }
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  });
+  }, [backToBrowse, cinema, fullscreenActive, minimizedSource]);
+
+  const fullscreenContextValue = useMemo(
+    () => ({ active: fullscreenActive, toggle: toggleFullscreen }),
+    [fullscreenActive, toggleFullscreen],
+  );
 
   return (
-    <WatchFullscreenContext.Provider
-      value={{ active: fullscreenActive, toggle: toggleFullscreen }}
-    >
+    <WatchFullscreenContext.Provider value={fullscreenContextValue}>
       <div
         className="watch-redesign"
         ref={shellRef}

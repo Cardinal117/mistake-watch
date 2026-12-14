@@ -1,36 +1,16 @@
 "use client";
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
-import {
-  ChevronUp,
-  MoreVertical,
-  Pin,
-  Search,
-  Shuffle,
-  SlidersHorizontal,
-  Sparkles,
-} from "lucide-react";
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { ChevronUp, MoreVertical, Pin, Search, Shuffle, SlidersHorizontal, Sparkles } from "lucide-react";
 import { VirtualQueueList } from "../../queue/virtual-queue-list";
 import { QueueRow } from "../../queue/queue-row";
-import {
-  activeQueueSourceCounts,
-  queueSourceKey,
-} from "@/lib/queue/source-identity";
+import { activeQueueSourceCounts, queueSourceKey } from "@/lib/queue/source-identity";
 import { useOptimisticQueue } from "../../queue/use-optimistic-queue";
 import type { MoveQueueAction } from "@/lib/queue/move-intent";
 import { Button } from "@/components/ui";
 import { type QueueMode } from "@/lib/queue/model";
 import { type DerivedQueueState } from "@/lib/queue/derived";
-import {
-  getQueueScrollTopForIndex,
-  getQueueVirtualWindow,
-} from "@/lib/queue/virtualization";
+import { getQueueScrollTopForIndex, getQueueVirtualWindow } from "@/lib/queue/virtualization";
 import {
   completeQueuePerformanceMeasure,
   recordQueuePerformanceGauge,
@@ -51,17 +31,12 @@ import {
 } from "@/components/room/listen/shared";
 import { ListenHistoryRows } from "./history-rows";
 import { useMatchingQueueItems, queuedIndices } from "./queue-view-utils";
-import {
-  useDenseListenQueueRows,
-  readStoredDrawerHeight,
-} from "@/components/room/listen/hooks/listen-hooks";
-import {
-  clampNumber,
-  formatQueueRemainingDuration,
-} from "@/components/room/listen/helpers";
+import { useDenseListenQueueRows, readStoredDrawerHeight } from "@/components/room/listen/hooks/listen-hooks";
+import { clampNumber, formatQueueRemainingDuration } from "@/components/room/listen/helpers";
 
-export function ListenQueueDrawer({
+export const ListenQueueDrawer = memo(function ListenQueueDrawer({
   canAddQueue,
+  canControlPlayback,
   canManageQueue,
   desktopShell,
   isConnected,
@@ -82,6 +57,7 @@ export function ListenQueueDrawer({
   remainingSeconds,
 }: {
   canAddQueue: boolean;
+  canControlPlayback?: boolean;
   canManageQueue: boolean;
   desktopShell: boolean;
   isConnected: boolean;
@@ -144,7 +120,7 @@ export function ListenQueueDrawer({
     drawerView === "history" ? historyItems : queueViewItems;
   const visibleItems = useMatchingQueueItems(baseVisibleItems, query);
   const manageDisabled = !canManageQueue || !isConnected;
-  const playDisabled = !canManageQueue || !isConnected;
+  const playDisabled = !(canControlPlayback ?? canManageQueue) || !isConnected;
   const activeIndex = currentItem
     ? queueViewItems.findIndex((item) => item.id === currentItem.id)
     : -1;
@@ -696,4 +672,4 @@ export function ListenQueueDrawer({
       ) : null}
     </section>
   );
-}
+});

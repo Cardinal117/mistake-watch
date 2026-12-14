@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { CheckCircle2, X } from "lucide-react";
 
 import { Button, Panel } from "@/components/ui";
@@ -15,6 +15,22 @@ export function FirstRunGuide() {
     () => false,
   );
 
+  useEffect(() => {
+    if (!visible) {
+      return;
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        dismissFirstRunGuide();
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [visible]);
+
   if (!visible) {
     return null;
   }
@@ -24,6 +40,11 @@ export function FirstRunGuide() {
       aria-labelledby="first-run-heading"
       aria-modal="true"
       className="fixed inset-0 z-[80] grid place-items-center bg-background/78 px-margin-mobile py-8 backdrop-blur-md"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          dismissFirstRunGuide();
+        }
+      }}
       role="dialog"
     >
       <Panel
