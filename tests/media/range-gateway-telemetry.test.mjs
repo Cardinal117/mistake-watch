@@ -43,6 +43,7 @@ function fixture(options = {}) {
     },
   };
   const env = {
+    AUTHORIZATION_CACHE_TTL_SECONDS: "0",
     AUTHORIZATION_ORIGIN: "https://authorization.example",
     MEDIA_GATEWAY_ORIGIN_SECRET: privateMarker,
     MEDIA_BUCKET: bucket,

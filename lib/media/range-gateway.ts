@@ -121,6 +121,8 @@ export async function authorizeMediaGatewayRequest(input: {
 }
 
 export function createMediaGatewayBootstrap(input: {
+  cookieDomain?: string;
+  directOrigin?: string;
   expiresAt: Date;
   memberId: string;
   roomId: string;
@@ -138,23 +140,36 @@ export function createMediaGatewayBootstrap(input: {
     },
     secret: input.signingSecret,
   });
+  const directOrigin = input.directOrigin?.trim() || undefined;
+  const cookiePath = directOrigin
+    ? getDirectMediaGatewayCookiePath(input.sessionId)
+    : getMediaGatewayCookiePath(input.sessionId);
 
   return {
     cookie: {
+      ...(directOrigin && input.cookieDomain
+        ? { domain: input.cookieDomain }
+        : {}),
       expires: input.expiresAt,
       httpOnly: true as const,
       name: mediaGatewayCookieName,
-      path: getMediaGatewayCookiePath(input.sessionId),
+      path: cookiePath,
       sameSite: "strict" as const,
       secure: true as const,
       value: credential,
     },
-    playbackUrl: buildMediaGatewayPlaybackUrl(input.sessionId),
+    playbackUrl: directOrigin
+      ? `${directOrigin}${cookiePath}`
+      : buildMediaGatewayPlaybackUrl(input.sessionId),
   };
 }
 
 export function buildMediaGatewayPlaybackUrl(sessionId: string) {
   return getMediaGatewayCookiePath(sessionId);
+}
+
+export function getDirectMediaGatewayCookiePath(sessionId: string) {
+  return `/room-sessions/${encodeURIComponent(sessionId)}/content`;
 }
 
 export function getMediaGatewayCookiePath(sessionId: string) {

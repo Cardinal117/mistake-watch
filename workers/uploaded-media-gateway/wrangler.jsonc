@@ -13,6 +13,7 @@
   ],
   "vars": {
     "AUTHORIZATION_ORIGIN": "https://mistake-watch.vercel.app",
+    "AUTHORIZATION_CACHE_TTL_SECONDS": "45",
   },
   "secrets": {
     "required": ["MEDIA_GATEWAY_ORIGIN_SECRET"],
@@ -22,7 +23,7 @@
     "logs": {
       "enabled": true,
       "invocation_logs": false,
-      "persist": false,
+      "persist": true,
     },
   },
 }

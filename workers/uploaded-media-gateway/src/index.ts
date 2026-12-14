@@ -15,15 +15,22 @@ type R2ObjectBodyLike = {
   writeHttpMetadata(headers: Headers): void;
 };
 
+type R2HeadLike = {
+  httpEtag?: string;
+  size: number;
+  writeHttpMetadata?(headers: Headers): void;
+};
+
 type R2BucketLike = {
   get(
     key: string,
     options?: { range?: R2Range },
   ): Promise<R2ObjectBodyLike | null>;
-  head(key: string): Promise<{ size: number } | null>;
+  head(key: string): Promise<R2HeadLike | null>;
 };
 
 export type UploadedMediaGatewayEnv = {
+  AUTHORIZATION_CACHE_TTL_SECONDS?: string;
   AUTHORIZATION_ORIGIN: string;
   MEDIA_BUCKET: R2BucketLike;
   MEDIA_GATEWAY_ORIGIN_SECRET: string;
@@ -43,12 +50,13 @@ type GatewayRequestMetric = {
   authorizationOutcome:
     | "not_attempted"
     | "allowed"
+    | "allowed_cached"
     | "denied"
     | "timeout"
     | "fetch_exception"
     | "upstream_status"
     | "malformed_success";
-  requestKind: "full" | "range" | "invalid";
+  requestKind: "full" | "head" | "range" | "invalid";
   r2GetAttempts: number;
   r2HeadAttempts: number;
   status: number;
@@ -86,8 +94,23 @@ type AuthorizationFetchExceptionKind =
 
 const authorizationTimeoutMs = 5_000;
 const healthProbeTimeoutMs = 2_000;
+const defaultAuthorizationCacheTtlSeconds = 45;
+const maxAuthorizationCacheTtlSeconds = 60;
+const maxAuthorizationCacheEntries = 1_000;
 
 const mediaCookieName = "__Secure-mw_media_access";
+
+type CachedAuthorization = {
+  contentType: string | null;
+  expiresAtMs: number;
+  objectKey: string;
+};
+
+const authorizationCache = new Map<string, CachedAuthorization>();
+
+export function clearAuthorizationCacheForTests() {
+  authorizationCache.clear();
+}
 
 const uploadedMediaGateway = {
   fetch(request: Request, env: UploadedMediaGatewayEnv) {
@@ -111,7 +134,14 @@ export async function handleRangeGatewayRequest(
   const metric: GatewayRequestMetric = {
     authorizationMs: null,
     authorizationOutcome: "not_attempted",
-    requestKind: range === "invalid" ? "invalid" : range ? "range" : "full",
+    requestKind:
+      request.method === "HEAD"
+        ? "head"
+        : range === "invalid"
+          ? "invalid"
+          : range
+            ? "range"
+            : "full",
     r2GetAttempts: 0,
     r2HeadAttempts: 0,
     status: 500,
@@ -141,9 +171,9 @@ async function serveRangeGatewayRequest(
   dependencies: GatewayDependencies,
   metric: GatewayRequestMetric,
 ) {
-  if (request.method !== "GET") {
+  if (request.method !== "GET" && request.method !== "HEAD") {
     return privateResponse("Method not allowed.", 405, {
-      Allow: "GET",
+      Allow: "GET, HEAD",
     });
   }
 
@@ -197,15 +227,47 @@ async function serveRangeGatewayRequest(
     );
   }
 
+  if (request.method === "HEAD") {
+    let headObject: R2HeadLike | null;
+
+    try {
+      metric.r2HeadAttempts += 1;
+      headObject = await env.MEDIA_BUCKET.head(authorization.objectKey);
+    } catch {
+      return privateResponse("Media storage is unavailable.", 502);
+    }
+
+    if (!headObject) {
+      return privateResponse("Media object was not found.", 404);
+    }
+
+    const headers = buildMediaObjectHeaders(headObject, authorization);
+    headers.set("Content-Length", String(headObject.size));
+    return new Response(null, { headers, status: 200 });
+  }
+
+  const ifRange = request.headers.get("If-Range")?.trim() || null;
+  let effectiveRange = requestedRange;
   let object: R2ObjectBodyLike | null;
 
   try {
     metric.r2GetAttempts += 1;
     object = await env.MEDIA_BUCKET.get(authorization.objectKey, {
-      range: requestedRange ?? undefined,
+      range: effectiveRange ?? undefined,
     });
+
+    if (
+      object &&
+      effectiveRange &&
+      ifRange &&
+      !matchesIfRangeEtag(ifRange, object.httpEtag)
+    ) {
+      effectiveRange = null;
+      metric.r2GetAttempts += 1;
+      object = await env.MEDIA_BUCKET.get(authorization.objectKey);
+    }
   } catch (error) {
-    if (requestedRange && isInvalidRangeError(error)) {
+    if (effectiveRange && isInvalidRangeError(error)) {
       metric.r2HeadAttempts += 1;
       const metadata = await env.MEDIA_BUCKET.head(
         authorization.objectKey,
@@ -223,15 +285,41 @@ async function serveRangeGatewayRequest(
     return privateResponse("Media object was not found.", 404);
   }
 
+  const headers = buildMediaObjectHeaders(object, authorization);
+  headers.set("Content-Length", String(object.range?.length ?? object.size));
+
+  if (effectiveRange) {
+    if (!object.range) {
+      return privateResponse("Media range could not be satisfied.", 416, {
+        "Content-Range": `bytes */${object.size}`,
+      });
+    }
+
+    const end = object.range.offset + object.range.length - 1;
+    headers.set(
+      "Content-Range",
+      `bytes ${object.range.offset}-${end}/${object.size}`,
+    );
+  }
+
+  return new Response(object.body, {
+    headers,
+    status: effectiveRange ? 206 : 200,
+  });
+}
+
+function buildMediaObjectHeaders(
+  object: Pick<R2HeadLike, "httpEtag" | "writeHttpMetadata">,
+  authorization: { contentType: string | null },
+) {
   const headers = privateHeaders();
 
-  object.writeHttpMetadata(headers);
+  object.writeHttpMetadata?.(headers);
   // Stored object metadata must never make private media cacheable.
   for (const [name, value] of privateHeaders()) {
     headers.set(name, value);
   }
   headers.set("Accept-Ranges", "bytes");
-  headers.set("Content-Length", String(object.range?.length ?? object.size));
   headers.set("X-Content-Type-Options", "nosniff");
 
   const storedContentType = headers
@@ -251,24 +339,15 @@ async function serveRangeGatewayRequest(
     headers.set("ETag", object.httpEtag);
   }
 
-  if (requestedRange) {
-    if (!object.range) {
-      return privateResponse("Media range could not be satisfied.", 416, {
-        "Content-Range": `bytes */${object.size}`,
-      });
-    }
+  return headers;
+}
 
-    const end = object.range.offset + object.range.length - 1;
-    headers.set(
-      "Content-Range",
-      `bytes ${object.range.offset}-${end}/${object.size}`,
-    );
+function matchesIfRangeEtag(ifRange: string, httpEtag?: string) {
+  if (!httpEtag || ifRange.startsWith("W/") || httpEtag.startsWith("W/")) {
+    return false;
   }
 
-  return new Response(object.body, {
-    headers,
-    status: requestedRange ? 206 : 200,
-  });
+  return ifRange === httpEtag;
 }
 
 async function authorizeRequest(input: {
@@ -290,6 +369,34 @@ async function authorizeRequest(input: {
 > {
   let response: Response;
   const now = input.dependencies.now ?? (() => performance.now());
+  const cacheTtlMs = readAuthorizationCacheTtlMs(
+    input.env.AUTHORIZATION_CACHE_TTL_SECONDS,
+  );
+  const cacheKey =
+    cacheTtlMs > 0
+      ? await buildAuthorizationCacheKey(
+          input.env.AUTHORIZATION_ORIGIN,
+          input.sessionId,
+          input.credential,
+        )
+      : null;
+
+  if (cacheKey) {
+    const cached = authorizationCache.get(cacheKey);
+    if (cached) {
+      if (cached.expiresAtMs > Date.now()) {
+        input.metric.authorizationMs = 0;
+        input.metric.authorizationOutcome = "allowed_cached";
+        return {
+          allowed: true,
+          contentType: cached.contentType,
+          objectKey: cached.objectKey,
+        };
+      }
+      authorizationCache.delete(cacheKey);
+    }
+  }
+
   const startedAt = now();
   const signal = AbortSignal.timeout(authorizationTimeoutMs);
   const record = (outcome: GatewayRequestMetric["authorizationOutcome"]) => {
@@ -370,15 +477,90 @@ async function authorizeRequest(input: {
     return { allowed: false, status: 503 };
   }
 
+  const contentType =
+    typeof payload.contentType === "string" && payload.contentType
+      ? payload.contentType
+      : null;
+
+  if (cacheKey && cacheTtlMs > 0) {
+    const credentialRemainingMs = readCredentialRemainingMs(input.credential);
+    const effectiveTtlMs =
+      credentialRemainingMs === null
+        ? cacheTtlMs
+        : Math.min(cacheTtlMs, credentialRemainingMs);
+
+    if (effectiveTtlMs > 0) {
+      if (authorizationCache.size >= maxAuthorizationCacheEntries) {
+        const oldestKey = authorizationCache.keys().next().value;
+        if (oldestKey) {
+          authorizationCache.delete(oldestKey);
+        }
+      }
+      authorizationCache.set(cacheKey, {
+        contentType,
+        expiresAtMs: Date.now() + effectiveTtlMs,
+        objectKey: payload.objectKey,
+      });
+    }
+  }
+
   record("allowed");
   return {
     allowed: true,
-    contentType:
-      typeof payload.contentType === "string" && payload.contentType
-        ? payload.contentType
-        : null,
+    contentType,
     objectKey: payload.objectKey,
   };
+}
+
+function readAuthorizationCacheTtlMs(value?: string) {
+  if (value === undefined || value.trim() === "") {
+    return defaultAuthorizationCacheTtlSeconds * 1_000;
+  }
+
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return 0;
+  }
+
+  return Math.min(parsed, maxAuthorizationCacheTtlSeconds) * 1_000;
+}
+
+async function buildAuthorizationCacheKey(
+  origin: string,
+  sessionId: string,
+  credential: string,
+) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(`${origin}\0${sessionId}\0${credential}`),
+  );
+
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function readCredentialRemainingMs(credential: string) {
+  const dot = credential.indexOf(".");
+  if (dot <= 0) {
+    return null;
+  }
+
+  try {
+    const base64 = credential
+      .slice(0, dot)
+      .replaceAll("-", "+")
+      .replaceAll("_", "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const parsed = JSON.parse(atob(padded)) as { expiresAt?: unknown };
+    if (typeof parsed.expiresAt === "number" && Number.isFinite(parsed.expiresAt)) {
+      return Math.max(0, parsed.expiresAt - Date.now());
+    }
+  } catch {
+    // Non-JSON test credentials use the configured cache TTL.
+  }
+
+  return null;
 }
 
 function isTimeoutError(error: unknown) {

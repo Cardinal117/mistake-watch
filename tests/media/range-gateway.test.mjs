@@ -642,6 +642,7 @@ function createBucketMock() {
 
 function createWorkerEnv(bucket) {
   return {
+    AUTHORIZATION_CACHE_TTL_SECONDS: "0",
     AUTHORIZATION_ORIGIN: "https://watch.example",
     MEDIA_BUCKET: bucket,
     MEDIA_GATEWAY_ORIGIN_SECRET: originSecret,

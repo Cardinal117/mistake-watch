@@ -66,10 +66,15 @@ export async function playMedia(
   }
 }
 
-export async function resolveUploadedPlaybackUrl(input: {
+export type ResolvedUploadedPlayback = {
+  expiresInSeconds: number | null;
+  playbackUrl: string;
+};
+
+export async function resolveUploadedPlaybackSession(input: {
   roomId: string;
   sessionId: string;
-}) {
+}): Promise<ResolvedUploadedPlayback> {
   const response = await fetch(
     `/api/media/room-sessions/${encodeURIComponent(
       input.sessionId,
@@ -78,6 +83,7 @@ export async function resolveUploadedPlaybackUrl(input: {
   );
   const payload = (await response.json()) as {
     error?: string;
+    expiresInSeconds?: number;
     playbackUrl?: string;
     session?: { assetId?: string; id?: string };
   };
@@ -93,7 +99,22 @@ export async function resolveUploadedPlaybackUrl(input: {
     );
   }
 
-  return payload.playbackUrl;
+  return {
+    expiresInSeconds:
+      typeof payload.expiresInSeconds === "number" &&
+      Number.isFinite(payload.expiresInSeconds)
+        ? payload.expiresInSeconds
+        : null,
+    playbackUrl: payload.playbackUrl,
+  };
+}
+
+export async function resolveUploadedPlaybackUrl(input: {
+  roomId: string;
+  sessionId: string;
+}) {
+  const resolved = await resolveUploadedPlaybackSession(input);
+  return resolved.playbackUrl;
 }
 
 export function safeDurationSeconds(value: number) {

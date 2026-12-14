@@ -15,6 +15,43 @@ import {
 } from "./room-media-session-policy";
 
 const ROOM_MEDIA_SESSION_TTL_HOURS = 12;
+const ROOM_MEDIA_SESSION_RENEW_WINDOW_MS = 60 * 60 * 1000;
+
+export async function extendActiveRoomMediaSessionIfExpiring(session: {
+  ended_at: string | null;
+  expires_at: string;
+  id: string;
+  status: string;
+}) {
+  if (session.status !== "active" || session.ended_at) {
+    return session.expires_at;
+  }
+
+  const now = new Date();
+  const remainingMs = new Date(session.expires_at).getTime() - now.getTime();
+
+  if (remainingMs > ROOM_MEDIA_SESSION_RENEW_WINDOW_MS) {
+    return session.expires_at;
+  }
+
+  const nextExpiresAt = addHoursIso(now, ROOM_MEDIA_SESSION_TTL_HOURS);
+  const admin = createSupabaseAdminClient();
+  const { error } = await admin
+    .from("room_media_sessions")
+    .update({ expires_at: nextExpiresAt })
+    .eq("id", session.id)
+    .eq("status", "active");
+
+  if (error) {
+    console.warn("[room-media-sessions] sliding renewal skipped", {
+      code: error.code,
+      sessionId: session.id,
+    });
+    return session.expires_at;
+  }
+
+  return nextExpiresAt;
+}
 
 export class RoomMediaSessionError extends Error {
   constructor(
