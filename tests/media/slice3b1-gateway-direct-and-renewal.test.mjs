@@ -59,6 +59,20 @@ test("direct Worker bootstrap emits direct custom-domain URL and shared subdomai
   assert.equal(bootstrap.cookie.httpOnly, true);
   assert.equal(bootstrap.cookie.secure, true);
   assert.equal(bootstrap.cookie.sameSite, "strict");
+  assert.equal(
+    gatewayContract.isHostEligibleForDirectMediaGateway(
+      "watch.mistakestudios.com",
+      ".mistakestudios.com",
+    ),
+    true,
+  );
+  assert.equal(
+    gatewayContract.isHostEligibleForDirectMediaGateway(
+      "mistake-watch.vercel.app",
+      ".mistakestudios.com",
+    ),
+    false,
+  );
 });
 
 test("Worker supports HEAD metadata probes without reading R2 payload bytes", async () => {
@@ -201,6 +215,9 @@ test("wrangler.jsonc enables persisted observability logs and 45s auth cache TTL
 
   assert.equal(config.observability.logs.persist, true);
   assert.equal(config.vars.AUTHORIZATION_CACHE_TTL_SECONDS, "45");
+  assert.deepEqual(config.routes, [
+    { pattern: "media.mistakestudios.com", custom_domain: true },
+  ]);
 });
 
 test("DirectMediaPlayer schedules silent session renewal and protects viewers from broadcasting room errors", async () => {
@@ -220,5 +237,6 @@ test("DirectMediaPlayer schedules silent session renewal and protects viewers fr
   assert.match(playerSource, /silentRenewalAttemptedRef/);
   assert.match(playerSource, /if \(canControlPlaybackRef\.current\)/);
   assert.match(routeSource, /extendActiveRoomMediaSessionIfExpiring/);
-  assert.match(routeSource, /directOrigin:\s*config\.directOrigin/);
+  assert.match(routeSource, /isHostEligibleForDirectMediaGateway/);
+  assert.match(routeSource, /directOrigin:\s*useDirectOrigin\s*\?\s*config\.directOrigin\s*:\s*undefined/);
 });
