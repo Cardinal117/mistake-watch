@@ -63,17 +63,24 @@ test("provider Retry-After survives parsing for durable shared cooldown", async 
   });
   assert.equal((await p.search(source)).retrySeconds, 600);
 });
-test("Last.fm transport diagnostics stay separate from audio outcome schema", async () => {
+test("Last.fm transport diagnostics stay separate and audio skips dead AcousticBrainz", async () => {
   for (const [response, reason] of [
     [() => new Response("denied", { status: 403 }), "http-error"],
     [() => new Response("not-json"), "malformed-response"],
   ]) {
+    let audioFetched = false;
     const p = createEnrichmentProviders({
       lastfmKey: "fixture",
-      fetcher: async () => response(),
+      fetcher: async (url) => {
+        if (String(url).includes("acousticbrainz")) {
+          audioFetched = true;
+        }
+        return response();
+      },
     });
     assert.deepEqual(await p.tags(core), { status: "invalid", reason });
-    assert.deepEqual(await p.audio(core), { status: "invalid" });
+    assert.deepEqual(await p.audio(core), { status: "missing" });
+    assert.equal(audioFetched, false);
   }
   const p = createEnrichmentProviders({
     lastfmKey: "fixture",

@@ -1,6 +1,7 @@
 import { NextResponse, after, type NextRequest } from "next/server";
 import { runMusicbrainzJobs } from "@/lib/recommendations/musicbrainz-worker";
 import { runDurableShadowEnrichment } from "@/lib/recommendations/shadow-worker";
+import { isTimingSafeBearerAuthorized } from "@/lib/security/cron-auth";
 
 import { drainDurableRecommendationOutbox } from "@/lib/recommendations/durable-outbox-drain";
 import { runMusicCatalogueMaintenance } from "@/lib/recommendations/catalogue-service";
@@ -13,8 +14,9 @@ function isAuthorizedDrainRequest(request: NextRequest) {
   }
 
   const secret = process.env.CRON_SECRET;
-  return Boolean(
-    secret && request.headers.get("authorization") === `Bearer ${secret}`,
+  return isTimingSafeBearerAuthorized(
+    request.headers.get("authorization"),
+    secret,
   );
 }
 
@@ -32,8 +34,8 @@ export async function POST(request: NextRequest) {
         } else {
           await runMusicbrainzJobs();
         }
-      } catch {
-        /* Pending jobs remain retryable. */
+      } catch (error) {
+        console.error("[recommendations:drain:after]", error);
       }
     });
     return NextResponse.json(

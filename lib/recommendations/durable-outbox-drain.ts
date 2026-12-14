@@ -69,7 +69,8 @@ export async function deliverRecommendationEvents(limit = 100) {
       status: progress.status,
       oldestPendingMs: progress.oldestPendingMs,
     };
-  } catch {
+  } catch (error) {
+    console.error("[recommendations:delivery] batch failed", error);
     progress.status = "failed";
     throw new Error(
       "Recommendation event delivery failed; unacknowledged events retained",
@@ -103,9 +104,10 @@ export async function deliverRecommendationEventsInBackground() {
       console.warn(
         "[recommendations:delivery] Backlog remains after bounded run",
       );
-  } catch {
+  } catch (error) {
     console.warn(
       "[recommendations:delivery] Delivery failed; pending events retained",
+      error instanceof Error ? error.message : String(error),
     );
   }
 }

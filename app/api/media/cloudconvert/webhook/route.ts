@@ -27,7 +27,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid webhook signature." }, { status: 401 });
   }
 
-  const payload = JSON.parse(body) as CloudConvertWebhookPayload;
+  let payload: CloudConvertWebhookPayload;
+  try {
+    payload = JSON.parse(body) as CloudConvertWebhookPayload;
+  } catch {
+    return NextResponse.json({ error: "Invalid webhook payload." }, { status: 400 });
+  }
   const assetId = payload.job?.tag;
   const jobId = payload.job?.id;
 
@@ -79,6 +84,10 @@ export async function POST(request: Request) {
     });
   } catch (syncError) {
     console.error("[cloudconvert:webhook:sync]", syncError);
+    return NextResponse.json(
+      { error: "Webhook job synchronization failed." },
+      { status: 500 },
+    );
   }
 
   return NextResponse.json({ ok: true });

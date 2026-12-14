@@ -22,6 +22,10 @@ function fixture(enabled) {
         calls.push("shadow");
       },
     },
+    "@/lib/security/cron-auth": {
+      isTimingSafeBearerAuthorized: (header, secret) =>
+        Boolean(secret && header === `Bearer ${secret}`),
+    },
     "@/lib/recommendations/durable-outbox-drain": {
       drainDurableRecommendationOutbox: async () => calls.push("events"),
     },

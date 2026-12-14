@@ -20,6 +20,7 @@ const metadataPath = path.join(rootDir, "lib/youtube/metadata.ts");
 const availabilityPath = path.join(rootDir, "lib/youtube/availability.ts");
 const formatPath = path.join(rootDir, "lib/youtube/format.ts");
 const cachePath = path.join(rootDir, "lib/youtube/cache.ts");
+const quotaPath = path.join(rootDir, "lib/youtube/quota-circuit.ts");
 const sourceJs = transpile(await readFile(sourcePath, "utf8"), sourcePath);
 const metadataJs = transpile(
   (await readFile(metadataPath, "utf8"))
@@ -38,7 +39,8 @@ const metadataJs = transpile(
     .replace(
       'import { InFlightRequestCache, TtlCache } from "./cache";',
       'import { InFlightRequestCache, TtlCache } from "./cache.mjs";',
-    ),
+    )
+    .replaceAll('from "./quota-circuit"', 'from "./quota-circuit.mjs"'),
   metadataPath,
 );
 const availabilityJs = transpile(
@@ -47,12 +49,14 @@ const availabilityJs = transpile(
 );
 const formatJs = transpile(await readFile(formatPath, "utf8"), formatPath);
 const cacheJs = transpile(await readFile(cachePath, "utf8"), cachePath);
+const quotaJs = transpile(await readFile(quotaPath, "utf8"), quotaPath);
 
 await writeFile(path.join(tempDir, "source.mjs"), sourceJs);
 await writeFile(path.join(tempDir, "metadata.mjs"), metadataJs);
 await writeFile(path.join(tempDir, "availability.mjs"), availabilityJs);
 await writeFile(path.join(tempDir, "format.mjs"), formatJs);
 await writeFile(path.join(tempDir, "cache.mjs"), cacheJs);
+await writeFile(path.join(tempDir, "quota-circuit.mjs"), quotaJs);
 
 const { normalizeYouTubeVideo, parseYouTubeDuration } = await import(
   pathToFileURL(path.join(tempDir, "metadata.mjs"))

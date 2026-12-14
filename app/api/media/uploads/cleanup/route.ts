@@ -4,6 +4,7 @@ import {
   cleanupExpiredMultipartUploads,
   MediaAssetError,
 } from "@/lib/media/assets";
+import { isTimingSafeBearerAuthorized } from "@/lib/security/cron-auth";
 
 function isAuthorizedCronRequest(request: NextRequest) {
   if (process.env.NODE_ENV !== "production") {
@@ -12,11 +13,10 @@ function isAuthorizedCronRequest(request: NextRequest) {
 
   const secret = process.env.CRON_SECRET;
 
-  if (!secret) {
-    return false;
-  }
-
-  return request.headers.get("authorization") === `Bearer ${secret}`;
+  return isTimingSafeBearerAuthorized(
+    request.headers.get("authorization"),
+    secret,
+  );
 }
 
 export async function GET(request: NextRequest) {
