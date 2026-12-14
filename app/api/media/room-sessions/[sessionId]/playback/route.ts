@@ -2,7 +2,10 @@ import { randomBytes } from "node:crypto";
 
 import { NextResponse } from "next/server";
 
-import { createMediaGatewayBootstrap } from "@/lib/media/range-gateway";
+import {
+  createMediaGatewayBootstrap,
+  isHostEligibleForDirectMediaGateway,
+} from "@/lib/media/range-gateway";
 import { getMediaGatewayConfig } from "@/lib/media/range-gateway-config";
 import {
   extendActiveRoomMediaSessionIfExpiring,
@@ -56,13 +59,21 @@ export async function GET(request: Request, context: PlaybackRouteContext) {
     }
 
     const config = getMediaGatewayConfig();
+    const requestHost =
+      request.headers.get("x-forwarded-host") ??
+      request.headers.get("host") ??
+      new URL(request.url).host;
+    const useDirectOrigin = Boolean(
+      config.directOrigin &&
+        isHostEligibleForDirectMediaGateway(requestHost, config.cookieDomain),
+    );
     const effectiveExpiresAtIso = await extendActiveRoomMediaSessionIfExpiring(
       access.session,
     );
     const expiresAt = new Date(effectiveExpiresAtIso);
     const bootstrap = createMediaGatewayBootstrap({
-      cookieDomain: config.cookieDomain,
-      directOrigin: config.directOrigin,
+      cookieDomain: useDirectOrigin ? config.cookieDomain : undefined,
+      directOrigin: useDirectOrigin ? config.directOrigin : undefined,
       expiresAt,
       memberId: access.participant.memberId,
       roomId: access.session.room_id,
@@ -85,9 +96,7 @@ export async function GET(request: Request, context: PlaybackRouteContext) {
           roomId: access.session.room_id,
           status: access.session.status,
         },
-        transport: config.directOrigin
-          ? "range-gateway-direct"
-          : "range-gateway",
+        transport: useDirectOrigin ? "range-gateway-direct" : "range-gateway",
       },
       {
         headers: {

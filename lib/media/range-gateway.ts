@@ -120,6 +120,20 @@ export async function authorizeMediaGatewayRequest(input: {
   return access;
 }
 
+export function isHostEligibleForDirectMediaGateway(
+  requestHost: string | null | undefined,
+  cookieDomain: string | undefined,
+) {
+  if (!requestHost || !cookieDomain) {
+    return false;
+  }
+
+  const host = requestHost.split(":")[0].trim().toLowerCase();
+  const bare = cookieDomain.trim().toLowerCase().replace(/^\./, "");
+
+  return Boolean(bare && (host === bare || host.endsWith(`.${bare}`)));
+}
+
 export function createMediaGatewayBootstrap(input: {
   cookieDomain?: string;
   directOrigin?: string;
