@@ -101,12 +101,18 @@ export function TransportControls({
 
   const seekRelative = useCallback(
     (deltaSeconds: number) => {
+      const canonicalState = buildCanonicalState(liveRoom, room.mode);
       liveRoom.setPlaybackState({
-        positionSeconds: Math.max(0, currentPosition + deltaSeconds),
+        positionSeconds: Math.max(
+          0,
+          (canonicalState
+            ? expectedPositionAt(canonicalState, Date.now())
+            : 0) + deltaSeconds,
+        ),
         status: session?.status === "playing" ? "playing" : "paused",
       });
     },
-    [currentPosition, liveRoom, session?.status],
+    [room.mode, liveRoom, session?.status],
   );
 
   const seekTo = useCallback(

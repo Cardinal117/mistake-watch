@@ -228,6 +228,7 @@ export function useLiveRoom(room: RoomSnapshot): LiveRoomState {
   }
 
   function loadMediaSource(input: {
+    initialStatus?: "playing" | "paused";
     sourceTitle: string;
     sourceType: "direct" | "hls" | "youtube";
     sourceUrl: string;
@@ -239,6 +240,7 @@ export function useLiveRoom(room: RoomSnapshot): LiveRoomState {
     }
 
     void reducers.loadMediaSource({
+      initialStatus: "paused",
       actorMemberId: currentMember.id,
       roomId: room.id,
       ...input,
@@ -359,6 +361,7 @@ export function useLiveRoom(room: RoomSnapshot): LiveRoomState {
     }
 
     void reducers.playQueueItem({
+      initialStatus: "paused",
       actorMemberId: currentMember.id,
       clientActionId: crypto.randomUUID(),
       queueItemId,
@@ -427,22 +430,11 @@ export function useLiveRoom(room: RoomSnapshot): LiveRoomState {
     } else youtubeAutoplayPreparation.cancel();
     try {
       await currentReducers.playQueueItem({
+        initialStatus: prepareYouTube ? "paused" : "playing",
         actorMemberId: expectedActorMemberId,
         clientActionId,
         queueItemId,
         roomId: expectedRoomId,
-      });
-
-      if (prepareYouTube || !request.isCurrent()) return;
-
-      const followOnReducers = latestPlayRequest.getCurrent().reducers;
-      if (!followOnReducers) return;
-      await followOnReducers.setPlaybackState({
-        actorMemberId: expectedActorMemberId,
-        playbackRate: 1,
-        positionSeconds: 0,
-        roomId: expectedRoomId,
-        status: "playing",
       });
     } catch {
       if (request.isCurrent()) {

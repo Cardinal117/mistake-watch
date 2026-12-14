@@ -154,6 +154,7 @@ export function useRoomConnection(room: RoomSnapshot) {
     const clock = new StableClockOffset();
     let pendingClockJoin: { admissionId: string; sentAt: number } | null = null;
 
+    let scheduled = false;
     const refreshSnapshot = (context?: unknown) => {
       if (!liveDb || disposed) {
         return;
@@ -173,9 +174,21 @@ export function useRoomConnection(room: RoomSnapshot) {
 
       if (clockOffset !== null) {
         currentEpochClockReady = true;
-        serverClockOffsetMs.current = clock.sample(clockOffset, Date.now());
+        serverClockOffsetMs.current = clock.sample(
+          clockOffset,
+          receivedAt,
+          joinOffset !== null,
+        );
       }
 
+      if (scheduled) return;
+      scheduled = true;
+      queueMicrotask(flushSnapshot);
+    };
+
+    const flushSnapshot = () => {
+      scheduled = false;
+      if (disposed || !liveDb) return;
       // The initial subscription may contain an old playback update. Wait for
       // a reducer result from this connection epoch before exposing it.
       if (!currentEpochClockReady || serverClockOffsetMs.current === null) {
@@ -296,7 +309,10 @@ export function useRoomConnection(room: RoomSnapshot) {
         setConnectionStatus("error");
       }
 
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      ) {
         return;
       }
 
@@ -394,8 +410,9 @@ export function useRoomConnection(room: RoomSnapshot) {
           .subscribe(getRoomSubscriptions(room.id));
 
         void (async () => {
+          let seed;
           if (currentMember.role === "host" && room.liveSeedToken) {
-            await connected.reducers.seedRoomSession({
+            seed = connected.reducers.seedRoomSession({
               hostMemberId,
               mode: room.mode,
               roomId: room.id,
@@ -408,10 +425,10 @@ export function useRoomConnection(room: RoomSnapshot) {
             );
           }
 
-          const admission = await requestLiveRoomAdmission({
-            identityHex,
-            roomId: room.id,
-          });
+          const [admission] = await Promise.all([
+            requestLiveRoomAdmission({ identityHex, roomId: room.id }),
+            seed,
+          ]);
 
           if (disposed) {
             return;

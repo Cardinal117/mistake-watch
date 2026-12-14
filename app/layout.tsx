@@ -44,6 +44,11 @@ export default function RootLayout({ children }: RootLayoutProps) {
       lang="en"
     >
       <head>
+        <link
+          rel="preconnect"
+          href="https://media.mistakestudios.com"
+          crossOrigin=""
+        />
         <link rel="preconnect" href="https://www.youtube.com" />
         <link rel="preconnect" href="https://i.ytimg.com" />
         <link rel="preconnect" href="https://www.googleapis.com" />

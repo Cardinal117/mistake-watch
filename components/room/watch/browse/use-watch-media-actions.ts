@@ -14,11 +14,6 @@ export function useWatchPlayCoordinator(liveRoom: LiveRoomState) {
   const generation = useRef(0);
   const mounted = useRef(true);
   const currentRoom = useRef(liveRoom);
-  const pendingStart = useRef<{
-    generation: number;
-    sourceUrl: string;
-  } | null>(null);
-
   useLayoutEffect(() => {
     const previousRoom = currentRoom.current;
     if (
@@ -27,7 +22,6 @@ export function useWatchPlayCoordinator(liveRoom: LiveRoomState) {
       previousRoom.canManageAuthority !== liveRoom.canManageAuthority
     ) {
       generation.current += 1;
-      pendingStart.current = null;
     }
     currentRoom.current = liveRoom;
   }, [liveRoom]);
@@ -37,32 +31,12 @@ export function useWatchPlayCoordinator(liveRoom: LiveRoomState) {
     return () => {
       mounted.current = false;
       generation.current += 1;
-      pendingStart.current = null;
     };
   }, []);
-
-  useEffect(() => {
-    const pending = pendingStart.current;
-    if (!pending) return;
-    if (
-      pending.generation !== generation.current ||
-      liveRoom.connectionStatus !== "connected" ||
-      !liveRoom.canControlPlayback ||
-      !liveRoom.canManageAuthority
-    ) {
-      pendingStart.current = null;
-      return;
-    }
-    if (liveRoom.snapshot.session?.sourceUrl === pending.sourceUrl) {
-      pendingStart.current = null;
-      liveRoom.setPlaybackState({ positionSeconds: 0, status: "playing" });
-    }
-  }, [liveRoom]);
 
   return {
     begin() {
       generation.current += 1;
-      pendingStart.current = null;
       return generation.current;
     },
     isCurrent(requestGeneration: number) {
@@ -85,11 +59,7 @@ export function useWatchPlayCoordinator(liveRoom: LiveRoomState) {
         !room.canControlPlayback
       )
         return false;
-      pendingStart.current = {
-        generation: requestGeneration,
-        sourceUrl: input.sourceUrl,
-      };
-      room.loadMediaSource(input);
+      room.loadMediaSource({ ...input, initialStatus: "playing" });
       return true;
     },
   };

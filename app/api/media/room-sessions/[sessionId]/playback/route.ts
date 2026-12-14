@@ -1,12 +1,5 @@
-import { randomBytes } from "node:crypto";
-
 import { NextResponse } from "next/server";
-
-import {
-  createMediaGatewayBootstrap,
-  isHostEligibleForDirectMediaGateway,
-} from "@/lib/media/range-gateway";
-import { getMediaGatewayConfig } from "@/lib/media/range-gateway-config";
+import { createMediaGatewayBootstrapResponse } from "../../bootstrap";
 import {
   extendActiveRoomMediaSessionIfExpiring,
   getRoomMediaPlaybackAccess,
@@ -58,56 +51,16 @@ export async function GET(request: Request, context: PlaybackRouteContext) {
       );
     }
 
-    const config = getMediaGatewayConfig();
-    const requestHost =
-      request.headers.get("x-forwarded-host") ??
-      request.headers.get("host") ??
-      new URL(request.url).host;
-    const useDirectOrigin = Boolean(
-      config.directOrigin &&
-        isHostEligibleForDirectMediaGateway(requestHost, config.cookieDomain),
-    );
     const effectiveExpiresAtIso = await extendActiveRoomMediaSessionIfExpiring(
       access.session,
     );
-    const expiresAt = new Date(effectiveExpiresAtIso);
-    const bootstrap = createMediaGatewayBootstrap({
-      cookieDomain: useDirectOrigin ? config.cookieDomain : undefined,
-      directOrigin: useDirectOrigin ? config.directOrigin : undefined,
-      expiresAt,
-      memberId: access.participant.memberId,
+    return createMediaGatewayBootstrapResponse(request, {
+      assetId: access.session.media_asset_id,
+      expiresAt: effectiveExpiresAtIso,
+      id: access.session.id,
       roomId: access.session.room_id,
-      sessionId: access.session.id,
-      signingSecret: config.signingSecret,
-      tokenId: randomBytes(18).toString("base64url"),
-    });
-    const expiresInSeconds = Math.max(
-      0,
-      Math.floor((expiresAt.getTime() - Date.now()) / 1000),
-    );
-    const response = NextResponse.json(
-      {
-        expiresInSeconds,
-        playbackUrl: bootstrap.playbackUrl,
-        session: {
-          assetId: access.session.media_asset_id,
-          expiresAt: effectiveExpiresAtIso,
-          id: access.session.id,
-          roomId: access.session.room_id,
-          status: access.session.status,
-        },
-        transport: useDirectOrigin ? "range-gateway-direct" : "range-gateway",
-      },
-      {
-        headers: {
-          "Cache-Control": "private, no-store",
-        },
-      },
-    );
-
-    response.cookies.set(bootstrap.cookie);
-
-    return response;
+      status: access.session.status,
+    }, access.participant.memberId);
   } catch (error) {
     if (error instanceof RoomMediaSessionError) {
       return NextResponse.json(

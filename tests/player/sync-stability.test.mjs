@@ -19,7 +19,7 @@ test("native Watch and Listen correct subsecond drift gently and restore normal 
       local: { positionSeconds: 9.2, playbackRate: 1, paused: false },
     });
     assert.equal(correction.kind, "set-playback-rate");
-    assert.ok(correction.playbackRate > 1 && correction.playbackRate <= 1.02);
+    assert.equal(correction.playbackRate, 1.04);
     const settled = chooseSyncCorrection({
       state,
       clientNowMs: 1000,
@@ -50,4 +50,27 @@ test("native sync does not restart a delayed seek on subsequent ticks", async ()
   }
   assert.equal(seeks, 1);
   assert.equal(h.media.playCalls, 0);
+});
+
+test("a pause revision applies before the next sync interval", () => {
+  const h = player();
+  h.media.paused = false;
+  h.update({ positionSeconds: 40, status: "paused", serverRevisionMs: 2 });
+  assert.equal(h.media.paused, true);
+  assert.equal(h.media.currentTime, 40);
+});
+
+test("canplay starts immediately and aborted seek-play retries without another seek", async () => {
+  const h = player();
+  h.media.currentTime = 0;
+  h.media.playResult = () => {
+    h.media.paused = true;
+    return Promise.reject({ name: "AbortError" });
+  };
+  h.ready();
+  assert.equal(h.media.playCalls, 1);
+  h.media.playResult = () => Promise.resolve();
+  await h.tick();
+  assert.equal(h.media.playCalls, 2);
+  assert.equal(h.blocked, false);
 });

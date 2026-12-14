@@ -90,7 +90,7 @@ export type RoomMediaPlaybackAccessResult = {
 export async function createUploadedRoomMediaSession(input: {
   assetId: string;
   roomId: string;
-}): Promise<CreatedRoomMediaSession> {
+}): Promise<CreatedRoomMediaSession & { memberId: string }> {
   const account = await getAccountSummary();
 
   if (account.status !== "signed-in") {
@@ -164,6 +164,7 @@ export async function createUploadedRoomMediaSession(input: {
   }
 
   return {
+    memberId: authority.memberId,
     assetId: session.media_asset_id,
     expiresAt: session.expires_at,
     id: session.id,

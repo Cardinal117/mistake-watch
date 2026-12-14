@@ -1,3 +1,4 @@
+import { createMediaGatewayBootstrapResponse } from "./bootstrap";
 import { NextResponse } from "next/server";
 
 import {
@@ -28,15 +29,18 @@ export async function POST(request: Request) {
       );
     }
 
-    const session = await createUploadedRoomMediaSession({
+    const { memberId, ...session } = await createUploadedRoomMediaSession({
       assetId: body.assetId.trim(),
       roomId: body.roomId.trim(),
     });
 
-    return NextResponse.json({ session });
+    return createMediaGatewayBootstrapResponse(request, session, memberId);
   } catch (error) {
     if (error instanceof RoomMediaSessionError) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status },
+      );
     }
 
     console.error("[media-room-sessions:create]", error);
