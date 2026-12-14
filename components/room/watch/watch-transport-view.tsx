@@ -1,4 +1,5 @@
 "use client";
+import { useTransportPreview } from "../use-transport-preview";
 import { useRef } from "react";
 import {
   Maximize2,
@@ -28,7 +29,9 @@ type Props = {
   next: boolean;
   volume: number;
   autoplay: boolean;
-  onPlayback(): void;
+  sourceKey: string;
+  revision: string;
+  onPlayback(status: "paused" | "playing"): void;
   onSeek(value: number): void;
   onRelative(value: number): void;
   onPrevious(): void;
@@ -37,6 +40,15 @@ type Props = {
   onAutoplay(): void;
 };
 export function WatchTransportView(p: Props) {
+  const preview = useTransportPreview({
+    source: p.sourceKey,
+    revision: p.sourceKey + p.revision,
+    position: p.currentPosition,
+    playing: p.playing,
+    canControl: p.canControl && !p.awaitingMedia,
+    onSeek: p.onSeek,
+    onPlayback: p.onPlayback,
+  });
   const fullscreen = useWatchFullscreenControls();
   const unmutedVolume = useRef(72);
   function mute() {
@@ -48,9 +60,9 @@ export function WatchTransportView(p: Props) {
   function seekBy(seconds: number) {
     const target = Math.max(
       0,
-      Math.min(p.durationSeconds || Infinity, p.currentPosition + seconds),
+      Math.min(p.durationSeconds || Infinity, preview.position + seconds),
     );
-    p.onRelative(target - p.currentPosition);
+    p.onRelative(target - preview.position);
   }
   return (
     <section className="watch-transport" aria-label="Playback controls">
@@ -64,14 +76,14 @@ export function WatchTransportView(p: Props) {
           min={0}
           max={p.durationSeconds || 1}
           step={1}
-          value={Math.min(p.durationSeconds || 0, p.currentPosition)}
+          value={Math.min(p.durationSeconds || 0, preview.position)}
           disabled={!p.canControl || p.awaitingMedia || !p.durationSeconds}
-          onChange={(e) => p.onSeek(Number(e.currentTarget.value))}
-          aria-valuetext={formatDuration(p.currentPosition)}
+          {...preview.slider}
+          aria-valuetext={formatDuration(preview.position)}
         />
       </div>
       <div className="watch-time">
-        <span>{formatDuration(p.currentPosition)}</span>
+        <span>{formatDuration(preview.position)}</span>
         <span>
           {p.durationSeconds
             ? formatDuration(p.durationSeconds)
@@ -106,11 +118,11 @@ export function WatchTransportView(p: Props) {
         </button>
         <button
           className="watch-play"
-          aria-label={p.playing ? "Pause" : "Play"}
+          aria-label={preview.playing ? "Pause" : "Play"}
           disabled={!p.canControl || p.awaitingMedia}
-          onClick={p.onPlayback}
+          onClick={preview.toggle}
         >
-          {p.playing ? <Pause /> : <Play />}
+          {preview.playing ? <Pause /> : <Play />}
         </button>
         <button
           aria-label="Forward 10 seconds"

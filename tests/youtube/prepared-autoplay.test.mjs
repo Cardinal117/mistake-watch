@@ -204,3 +204,27 @@ test("a timer tick cannot load an empty provider ID before the source effect", (
   prep.apply(player, session(), 101, "M7lc1UVf-VE");
   assert.deepEqual(loads, [0]);
 });
+
+test("manual resume wakes the ready iframe in the same gesture and never reloads its video", () => {
+  const prep = new PreparedYouTubeAutoplay();
+  const current = session({ positionSeconds: 42 });
+  const calls = [];
+  const player = {
+    getVideoData: () => ({ video_id: "video" }),
+    getCurrentTime: () => 42,
+    loadVideoById: () => calls.push("load"),
+    playVideo: () => calls.push("play"),
+  };
+  prep.observe(current, true, true);
+  prep.onResume(() => prep.apply(player, current, 1000, "video"));
+  prep.armCurrent({
+    queueItemId: "next",
+    sourceUrl: current.sourceUrl,
+    requireAutoplay: false,
+    commit: () => calls.push("commit"),
+    fail() {},
+  });
+  assert.deepEqual(calls, ["play"]);
+  prep.ready(player);
+  assert.deepEqual(calls, ["play", "commit"]);
+});

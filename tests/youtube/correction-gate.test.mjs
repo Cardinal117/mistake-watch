@@ -113,3 +113,17 @@ test("small steady YouTube clock drift does not cause audible seeks; stalled buf
     true,
   );
 });
+
+test("settled YouTube playback corrects drift beyond 1.25 seconds", () => {
+  const gate = new YouTubeCorrectionGate();
+  gate.applied(state, 0);
+  assert.equal(
+    gate.allow({
+      state,
+      correction: { ...seek, driftSeconds: 1.3 },
+      buffering: false,
+      now: 4000,
+    }),
+    true,
+  );
+});

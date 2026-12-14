@@ -39,6 +39,7 @@ import {
   ListenMobileVisualizerNavigation,
 } from "../mobile/listen-mobile-context";
 import { formatSeconds } from "@/components/room/listen/helpers";
+import { useTransportPreview } from "../../use-transport-preview";
 import { ListenUpNextPreview } from "@/components/room/listen/now-playing/up-next-preview";
 
 export function ListenNowPlayingPanel({
@@ -110,7 +111,27 @@ export function ListenNowPlayingPanel({
       room.nowPlaying.artist ??
       "Room source",
   );
-  const isPlaying = session?.status === "playing";
+  const source = JSON.stringify([
+    liveSource,
+    session?.playbackOccurrenceId,
+    session?.activeQueueItemId,
+  ]);
+  const preview = useTransportPreview({
+    source,
+    revision:
+      source +
+      JSON.stringify([
+        session?.serverRevisionMs,
+        session?.positionSeconds,
+        session?.status,
+      ]),
+    position: currentPosition,
+    playing: session?.status === "playing",
+    canControl: canControl && !!liveSource,
+    onSeek,
+    onPlayback: onPlaybackChange,
+  });
+  const isPlaying = preview.playing;
   const awaitingMedia = !liveSource;
   const progressMax =
     durationSeconds || Math.max(100, Math.ceil(currentPosition));
@@ -265,20 +286,20 @@ export function ListenNowPlayingPanel({
 
           <div className="listen-now-controls grid gap-[clamp(0.625rem,1.35vh,1rem)]">
             <div className="listen-now-progress grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 text-label-sm text-on-surface-variant">
-              <span>{formatSeconds(currentPosition)}</span>
+              <span>{formatSeconds(preview.position)}</span>
               <Slider
                 label="Listen progress"
                 max={progressMax}
                 min={0}
-                onChange={(event) => onSeek(Number(event.currentTarget.value))}
-                readOnly={awaitingMedia || !canControl || !durationSeconds}
+                {...preview.slider}
+                disabled={awaitingMedia || !canControl || !durationSeconds}
                 tone="dynamic"
                 value={
                   awaitingMedia
                     ? 0
                     : durationSeconds
-                      ? Math.min(currentPosition, durationSeconds)
-                      : currentPosition
+                      ? Math.min(preview.position, durationSeconds)
+                      : preview.position
                 }
               />
               <span>
@@ -309,9 +330,7 @@ export function ListenNowPlayingPanel({
                 className="!h-14 !w-14 !rounded-full border-[1.5px] border-[rgb(var(--listen-primary)/0.78)] bg-[rgb(var(--listen-primary)/0.16)] text-on-surface shadow-[inset_0_0_0_1px_rgb(var(--listen-primary)/0.14),0_0_26px_rgb(var(--listen-shadow)/0.32),0_10px_24px_rgb(0_0_0/0.34)] backdrop-blur-md hover:bg-[rgb(var(--listen-primary)/0.24)] hover:shadow-[inset_0_0_0_1px_rgb(var(--listen-primary)/0.2),0_0_32px_rgb(var(--listen-shadow)/0.42),0_12px_28px_rgb(0_0_0/0.38)]"
                 disabled={awaitingMedia || !canControl}
                 label={isPlaying ? "Pause" : "Play"}
-                onClick={() =>
-                  onPlaybackChange(isPlaying ? "paused" : "playing")
-                }
+                onClick={preview.toggle}
                 variant="ghost"
               >
                 {isPlaying ? (
@@ -363,7 +382,9 @@ export function ListenNowPlayingPanel({
                   aria-label={volume <= 0 ? "Unmute audio" : "Mute audio"}
                   className="inline-flex h-7 w-7 items-center justify-center rounded text-on-surface-variant transition hover:text-on-surface"
                   onClick={() =>
-                    onVolumeChange(volume <= 0 ? lastVolumeRef.current || 100 : 0)
+                    onVolumeChange(
+                      volume <= 0 ? lastVolumeRef.current || 100 : 0,
+                    )
                   }
                   type="button"
                 >
