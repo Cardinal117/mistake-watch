@@ -90,6 +90,7 @@ test("native Worker fetch reaches authorization and enforces denial before stora
         { type: "ESModule", path: "gateway.js", contents: compiledWorker },
       ],
       bindings: {
+        AUTHORIZATION_CACHE_TTL_SECONDS: "0",
         AUTHORIZATION_ORIGIN: "https://authorization.example",
         MEDIA_GATEWAY_ORIGIN_SECRET: "fixture-origin-secret",
       },
@@ -168,6 +169,94 @@ test("native Worker fetch reaches authorization and enforces denial before stora
       assert.equal(denied.headers.get("Cache-Control"), "private, no-store");
     }
     assert.equal(outboundCalls.length, 3, "each request must reauthorize");
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+test("edge authorization cache reuses allowed decisions within TTL and never caches denials", async () => {
+  let authorizationStatus = 200;
+  let outboundCount = 0;
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      compatibilityDate: "2026-09-01",
+      modulesRoot: rootDir,
+      modules: [
+        { type: "ESModule", path: "entry.js", contents: entrySource },
+        { type: "ESModule", path: "gateway.js", contents: compiledWorker },
+      ],
+      bindings: {
+        AUTHORIZATION_CACHE_TTL_SECONDS: "45",
+        AUTHORIZATION_ORIGIN: "https://authorization.example",
+        MEDIA_GATEWAY_ORIGIN_SECRET: "fixture-origin-secret",
+      },
+      outboundService: async () => {
+        outboundCount += 1;
+        return authorizationStatus === 200
+          ? Response.json({
+              contentType: "video/mp4",
+              objectKey: "fixture-object",
+            })
+          : new Response(null, { status: authorizationStatus });
+      },
+    }),
+  );
+
+  try {
+    const first = await runtime.dispatchFetch(
+      "https://gateway.example/room-sessions/cached-session/content",
+      {
+        headers: {
+          Cookie: "__Secure-mw_media_access=cached-cred",
+          Range: "bytes=0-49",
+        },
+      },
+    );
+    await first.arrayBuffer();
+    assert.equal(first.status, 206);
+    assert.equal(outboundCount, 1);
+
+    const second = await runtime.dispatchFetch(
+      "https://gateway.example/room-sessions/cached-session/content",
+      {
+        headers: {
+          Cookie: "__Secure-mw_media_access=cached-cred",
+          Range: "bytes=50-99",
+        },
+      },
+    );
+    await second.arrayBuffer();
+    assert.equal(second.status, 206);
+    assert.equal(outboundCount, 1, "repeat range within 45s must hit auth cache");
+    const [secondMetric] = JSON.parse(second.headers.get("X-Test-Metrics"));
+    assert.equal(secondMetric.authorizationOutcome, "allowed_cached");
+
+    authorizationStatus = 403;
+    const denied1 = await runtime.dispatchFetch(
+      "https://gateway.example/room-sessions/denied-session/content",
+      {
+        headers: {
+          Cookie: "__Secure-mw_media_access=denied-cred",
+          Range: "bytes=0-49",
+        },
+      },
+    );
+    await denied1.text();
+    assert.equal(denied1.status, 403);
+    assert.equal(outboundCount, 2);
+
+    const denied2 = await runtime.dispatchFetch(
+      "https://gateway.example/room-sessions/denied-session/content",
+      {
+        headers: {
+          Cookie: "__Secure-mw_media_access=denied-cred",
+          Range: "bytes=0-49",
+        },
+      },
+    );
+    await denied2.text();
+    assert.equal(denied2.status, 403);
+    assert.equal(outboundCount, 3, "denied decisions must never be cached");
   } finally {
     await runtime.dispose();
   }

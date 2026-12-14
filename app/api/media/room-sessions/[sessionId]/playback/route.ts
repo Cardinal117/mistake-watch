@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { createMediaGatewayBootstrap } from "@/lib/media/range-gateway";
 import { getMediaGatewayConfig } from "@/lib/media/range-gateway-config";
 import {
+  extendActiveRoomMediaSessionIfExpiring,
   getRoomMediaPlaybackAccess,
   RoomMediaSessionError,
 } from "@/lib/media/room-media-sessions";
@@ -55,8 +56,13 @@ export async function GET(request: Request, context: PlaybackRouteContext) {
     }
 
     const config = getMediaGatewayConfig();
-    const expiresAt = new Date(access.session.expires_at);
+    const effectiveExpiresAtIso = await extendActiveRoomMediaSessionIfExpiring(
+      access.session,
+    );
+    const expiresAt = new Date(effectiveExpiresAtIso);
     const bootstrap = createMediaGatewayBootstrap({
+      cookieDomain: config.cookieDomain,
+      directOrigin: config.directOrigin,
       expiresAt,
       memberId: access.participant.memberId,
       roomId: access.session.room_id,
@@ -68,18 +74,27 @@ export async function GET(request: Request, context: PlaybackRouteContext) {
       0,
       Math.floor((expiresAt.getTime() - Date.now()) / 1000),
     );
-    const response = NextResponse.json({
-      expiresInSeconds,
-      playbackUrl: bootstrap.playbackUrl,
-      session: {
-        assetId: access.session.media_asset_id,
-        expiresAt: access.session.expires_at,
-        id: access.session.id,
-        roomId: access.session.room_id,
-        status: access.session.status,
+    const response = NextResponse.json(
+      {
+        expiresInSeconds,
+        playbackUrl: bootstrap.playbackUrl,
+        session: {
+          assetId: access.session.media_asset_id,
+          expiresAt: effectiveExpiresAtIso,
+          id: access.session.id,
+          roomId: access.session.room_id,
+          status: access.session.status,
+        },
+        transport: config.directOrigin
+          ? "range-gateway-direct"
+          : "range-gateway",
       },
-      transport: "range-gateway",
-    });
+      {
+        headers: {
+          "Cache-Control": "private, no-store",
+        },
+      },
+    );
 
     response.cookies.set(bootstrap.cookie);
 

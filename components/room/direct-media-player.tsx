@@ -24,6 +24,7 @@ import {
   buildCanonicalPlaybackState,
   getActivePlaybackKey,
   playMedia,
+  resolveUploadedPlaybackSession,
   resolveUploadedPlaybackUrl,
   safeDurationSeconds,
 } from "@/lib/player/direct-media-helpers";
@@ -102,6 +103,7 @@ function DirectMediaPlayerCore({
   const updateMediaTitleRef = useRef(liveRoom.updateMediaTitle);
   const activeSourceUrlRef = useRef(liveRoom.snapshot.session?.sourceUrl);
   const mediaSourceUrlRef = useRef<string | null>(null);
+  const silentRenewalAttemptedRef = useRef(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [fullscreenControlsActive, setFullscreenControlsActive] =
     useState(false);
@@ -279,32 +281,67 @@ function DirectMediaPlayerCore({
         return cleanup;
       }
 
-      void resolveUploadedPlaybackUrl({
+      let renewTimer: number | null = null;
+      const scheduleSilentRenewal = (expiresInSeconds: number | null) => {
+        if (disposed || expiresInSeconds === null || expiresInSeconds <= 0) {
+          return;
+        }
+        const delayMs = Math.max(
+          30_000,
+          Math.min((expiresInSeconds - 900) * 1_000, 6 * 60 * 60 * 1_000),
+        );
+        renewTimer = window.setTimeout(() => {
+          renewTimer = null;
+          if (disposed) return;
+          void resolveUploadedPlaybackSession({
+            roomId,
+            sessionId: uploadedSessionId,
+          })
+            .then((refreshed) => {
+              if (!disposed) {
+                scheduleSilentRenewal(refreshed.expiresInSeconds);
+              }
+            })
+            .catch(() => {
+              // Keep playing; onError will attempt a recovery renewal if needed.
+            });
+        }, delayMs);
+      };
+
+      silentRenewalAttemptedRef.current = false;
+      void resolveUploadedPlaybackSession({
         roomId,
         sessionId: uploadedSessionId,
       })
-        .then((playbackUrl) => {
+        .then((resolved) => {
           if (disposed || !mediaRef.current || mediaRef.current !== media) {
             return;
           }
 
           mediaSourceUrlRef.current = sourceUrl;
-          media.src = playbackUrl;
+          media.src = resolved.playbackUrl;
           media.load();
+          scheduleSilentRenewal(resolved.expiresInSeconds);
         })
         .catch(() => {
           if (!disposed) {
             setLocalError("Uploaded media access expired or is not allowed.");
-            setPlaybackStateRef.current({
-              playbackRate: 1,
-              positionSeconds: media.currentTime,
-              status: "error",
-            });
+            if (canControlPlaybackRef.current) {
+              setPlaybackStateRef.current({
+                playbackRate: 1,
+                positionSeconds: media.currentTime,
+                status: "error",
+              });
+            }
           }
         });
 
       return () => {
         disposed = true;
+        if (renewTimer !== null) {
+          window.clearTimeout(renewTimer);
+          renewTimer = null;
+        }
         cleanup();
       };
     }
@@ -569,6 +606,48 @@ function DirectMediaPlayerCore({
         }}
         onEnded={handleEnded}
         onError={() => {
+          const uploadedSessionId = sourceUrl
+            ? parseUploadedSessionReference(sourceUrl)
+            : null;
+          const media = mediaRef.current;
+
+          if (
+            uploadedSessionId &&
+            roomId &&
+            media &&
+            !silentRenewalAttemptedRef.current
+          ) {
+            silentRenewalAttemptedRef.current = true;
+            const resumeTime = Number.isFinite(media.currentTime)
+              ? media.currentTime
+              : 0;
+            void resolveUploadedPlaybackUrl({
+              roomId,
+              sessionId: uploadedSessionId,
+            })
+              .then((playbackUrl) => {
+                if (
+                  mediaRef.current !== media ||
+                  mediaSourceUrlRef.current !== sourceUrl
+                ) {
+                  return;
+                }
+                media.src = playbackUrl;
+                media.load();
+                if (resumeTime > 0) {
+                  media.currentTime = resumeTime;
+                }
+                if (canonicalStateRef.current?.status === "playing") {
+                  void playMedia(media, setAutoplayBlocked);
+                }
+              })
+              .catch(() => {
+                setLocalError("The browser could not load this media source.");
+                publishMediaState("error");
+              });
+            return;
+          }
+
           setLocalError("The browser could not load this media source.");
           publishMediaState("error");
         }}
